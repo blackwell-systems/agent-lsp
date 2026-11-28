@@ -11,6 +11,15 @@ permissions:
   packages: write
 
 jobs:
+  # Run `agent-lsp update` against the release just published (#87).
+  update-smoke:
+    needs: release
+    permissions:
+      contents: read
+    uses: ./.github/workflows/update-smoke.yml
+    with:
+      tag: ${{ github.ref_name }}
+
   release:
     runs-on: ubuntu-latest
 

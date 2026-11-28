@@ -1,0 +1,94 @@
+# Runs `agent-lsp update` against the published release, the way a user would.
+# The command was broken from v0.8.0 to v0.24.6 (it installed CHANGELOG.md over
+# the binary, #87) because nothing ever ran it against a real release.
+#
+# release.yml calls this after publishing; it can also be run by hand.
+name: update-smoke
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: false
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release expected to be latest (defaults to the latest release)"
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, asset: agent-lsp_linux_amd64.tar.gz, binary: agent-lsp }
+          - { os: macos-latest, asset: agent-lsp_darwin_arm64.tar.gz, binary: agent-lsp }
+          - { os: windows-latest, asset: agent-lsp_windows_amd64.zip, binary: agent-lsp.exe }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Update from the previous release, then reinstall with the new updater
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSET: ${{ matrix.asset }}
+          BIN: ${{ matrix.binary }}
+          EXPECT: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)
+          want="${EXPECT:-$latest}"
+          if [ "$latest" != "$want" ]; then
+            echo "::error::latest release is $latest, expected $want"; exit 1
+          fi
+          previous=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
+            --limit 10 --json tagName -q '.[].tagName' | grep -vx "$want" | sed -n 1p)
+
+          fetch() { # tag dir
+            mkdir -p "$2"
+            gh release download "$1" --repo "$GITHUB_REPOSITORY" --pattern "$ASSET" --dir "$2"
+            case "$ASSET" in
+              *.zip) unzip -o -q "$2/$ASSET" "$BIN" -d "$2" ;;
+              *)     tar -xzf "$2/$ASSET" -C "$2" "$BIN" ;;
+            esac
+          }
+          # The updater queries the GitHub API without a token, which shared
+          # runners can be rate limited on. A failed update changes nothing.
+          retry() {
+            for attempt in 1 2 3 4 5; do
+              "$@" && return 0
+              echo "attempt $attempt failed; waiting"; sleep 60
+            done
+            return 1
+          }
+          expect_version() { # binary
+            got=$("$1" --version | tr -d '\r' | sed -n 1p)
+            if [ "$got" != "${want#v}" ]; then
+              echo "::error::after update the binary reports '$got', want ${want#v}"; exit 1
+            fi
+          }
+
+          # 1. What users run: the previous release updating itself. The Windows
+          #    updater could not install anything before v0.24.7.
+          oldest_working=$(printf '%s\n%s\n' 0.24.7 "${previous#v}" | sort -V | sed -n 1p)
+          if [ "$RUNNER_OS" = "Windows" ] && [ "$oldest_working" != "0.24.7" ]; then
+            echo "skipping update from $previous: its Windows updater predates the fix"
+          else
+            fetch "$previous" from-previous
+            retry "./from-previous/$BIN" update
+            expect_version "./from-previous/$BIN"
+            echo "updated $previous -> $want"
+          fi
+
+          # 2. This release's own updater.
+          fetch "$want" reinstall
+          retry "./reinstall/$BIN" update --force
+          expect_version "./reinstall/$BIN"
+          echo "reinstalled $want with its own updater"
