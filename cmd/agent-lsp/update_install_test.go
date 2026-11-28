@@ -208,3 +208,45 @@ func TestReleaseArchivesHoldOnlyTheBinary(t *testing.T) {
 		t.Fatalf("archive files = %v, want [none*]: any extra file breaks `agent-lsp update` up to v0.24.6", files)
 	}
 }
+
+// The token is used only after an anonymous request is rate limited.
+func TestFetchLatestRelease_TokenOnlyWhenRateLimited(t *testing.T) {
+	for _, c := range []struct {
+		name, token string
+		anonStatus  int
+		wantAuth    []string
+		wantErr     string
+	}{
+		{"anonymous works", "secret", http.StatusOK, []string{""}, ""},
+		{"limited, token set", "secret", http.StatusForbidden, []string{"", "Bearer secret"}, ""},
+		{"limited, no token", "", http.StatusTooManyRequests, []string{""}, "rate limit"},
+		{"other failure", "secret", http.StatusInternalServerError, []string{""}, "status 500"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var seen []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				auth := r.Header.Get("Authorization")
+				seen = append(seen, auth)
+				if auth == "" && c.anonStatus != http.StatusOK {
+					w.WriteHeader(c.anonStatus)
+					return
+				}
+				_, _ = w.Write([]byte(`{"tag_name":"v1.0.0"}`))
+			}))
+			defer srv.Close()
+			old := releasesURL
+			releasesURL = srv.URL
+			defer func() { releasesURL = old }()
+			t.Setenv("GITHUB_TOKEN", c.token)
+			t.Setenv("GH_TOKEN", "")
+
+			_, err := fetchLatestRelease(srv.Client())
+			if c.wantErr == "" && err != nil || c.wantErr != "" && (err == nil || !strings.Contains(err.Error(), c.wantErr)) {
+				t.Fatalf("err = %v, want %q", err, c.wantErr)
+			}
+			if strings.Join(seen, "|") != strings.Join(c.wantAuth, "|") {
+				t.Errorf("Authorization headers = %q, want %q", seen, c.wantAuth)
+			}
+		})
+	}
+}

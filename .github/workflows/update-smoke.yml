@@ -37,6 +37,7 @@ jobs:
     steps:
       - name: Update from the previous release, then reinstall with the new updater
         env:
+          # Used by gh, and by the updater when GitHub rate limits it.
           GH_TOKEN: ${{ github.token }}
           ASSET: ${{ matrix.asset }}
           BIN: ${{ matrix.binary }}
@@ -63,7 +64,7 @@ jobs:
           # runners can be rate limited on. A failed update changes nothing.
           retry() {
             for attempt in 1 2 3 4 5; do
-              "$@" && return 0
+              "$@" 2>&1 | tee update.log && return 0
               echo "attempt $attempt failed; waiting"; sleep 60
             done
             return 1
@@ -82,9 +83,16 @@ jobs:
             echo "skipping update from $previous: its Windows updater predates the fix"
           else
             fetch "$previous" from-previous
-            retry "./from-previous/$BIN" update
-            expect_version "./from-previous/$BIN"
-            echo "updated $previous -> $want"
+            if retry "./from-previous/$BIN" update; then
+              expect_version "./from-previous/$BIN"
+              echo "updated $previous -> $want"
+            elif grep -q "status 403\|status 429" update.log; then
+              # Releases before v0.24.8 cannot authenticate. Say so loudly
+              # rather than fail the release or pretend it was checked.
+              echo "::warning::NOT VERIFIED: updating from $previous was rate limited by GitHub on $RUNNER_OS"
+            else
+              echo "::error::updating from $previous failed"; exit 1
+            fi
           fi
 
           # 2. This release's own updater.

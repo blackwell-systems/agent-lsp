@@ -33,7 +33,8 @@ type githubAsset struct {
 	BrowserDownloadURL string `json:"browser_download_url"`
 }
 
-const releasesURL = "https://api.github.com/repos/blackwell-systems/agent-lsp/releases/latest"
+// releasesURL is a variable so tests can point it at a local server.
+var releasesURL = "https://api.github.com/repos/blackwell-systems/agent-lsp/releases/latest"
 
 // assetName returns the expected asset filename for the given OS and architecture.
 func assetName(goos, goarch string) string {
@@ -50,21 +51,35 @@ func stripVersionPrefix(v string) string {
 }
 
 // fetchLatestRelease fetches the latest release metadata from GitHub.
+//
+// The request is anonymous. GitHub limits anonymous requests per IP address,
+// which shared networks and CI runners exhaust, so when it is refused for that
+// and GITHUB_TOKEN or GH_TOKEN is set, the request is repeated with the token.
+// The token goes only to this API request, never to asset downloads.
 func fetchLatestRelease(client *http.Client) (*githubRelease, error) {
-	req, err := http.NewRequest("GET", releasesURL, nil)
+	resp, err := requestRelease(client, "")
 	if err != nil {
-		return nil, fmt.Errorf("creating request: %w", err)
+		return nil, err
 	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "agent-lsp/"+Version)
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("fetching latest release: %w", err)
+	limited := resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests
+	if limited {
+		token := os.Getenv("GITHUB_TOKEN")
+		if token == "" {
+			token = os.Getenv("GH_TOKEN")
+		}
+		if token != "" {
+			resp.Body.Close()
+			if resp, err = requestRelease(client, token); err != nil {
+				return nil, err
+			}
+		}
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
+		if limited {
+			return nil, fmt.Errorf("GitHub API returned status %d (likely its rate limit; set GITHUB_TOKEN or try again later)", resp.StatusCode)
+		}
 		return nil, fmt.Errorf("GitHub API returned status %d", resp.StatusCode)
 	}
 
@@ -73,6 +88,23 @@ func fetchLatestRelease(client *http.Client) (*githubRelease, error) {
 		return nil, fmt.Errorf("decoding release JSON: %w", err)
 	}
 	return &release, nil
+}
+
+func requestRelease(client *http.Client, token string) (*http.Response, error) {
+	req, err := http.NewRequest("GET", releasesURL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("creating request: %w", err)
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("User-Agent", "agent-lsp/"+Version)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("fetching latest release: %w", err)
+	}
+	return resp, nil
 }
 
 // findAsset locates the correct asset for the current platform.

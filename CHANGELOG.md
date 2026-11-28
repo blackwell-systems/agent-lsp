@@ -3,6 +3,11 @@
 All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, Semantic Versioning.
 
+## [Unreleased]
+
+### Fixed
+- **`agent-lsp update` failed on shared networks**: GitHub limits anonymous API requests per IP address. When it refuses the release lookup for that, the updater now repeats it with `GITHUB_TOKEN` or `GH_TOKEN` if one is set (sent only to that API request), and the error says a rate limit is the likely cause.
+
 ## [0.24.7] - 2026-11-28
 
 ### Fixed
