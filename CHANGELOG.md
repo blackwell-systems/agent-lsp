@@ -3,6 +3,15 @@
 All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, Semantic Versioning.
 
+## [0.24.7] - 2026-11-28
+
+### Fixed
+- **`agent-lsp update` replaced the installed binary with `CHANGELOG.md`** ([#87](https://github.com/blackwell-systems/agent-lsp/issues/87)): the updater installed the first file in the release archive, and the archive listed `CHANGELOG.md` and `README.md` ahead of the binary, so on macOS and Linux a successful-looking update left an `agent-lsp` that could not run. On Windows it tried to install the `.zip` file itself. **If an update broke your install,** reinstall it (for Homebrew, `brew update && brew reinstall agent-lsp`; otherwise run the install script again). Two changes:
+  - Release archives now contain only the binary, so the updater in earlier versions installs the right file on macOS and Linux. The Windows updater in earlier versions still cannot update: install this version with the install script or your package manager.
+  - The updater now picks the binary by name, reads Windows zips, verifies the download against the release's `checksums.txt`, runs the new binary with `--version` before installing it, and on Windows moves the running executable aside first. If any step fails the installed binary is left unchanged.
+
+  Reported by [@Tsafaras](https://github.com/Tsafaras), with the cause and the suggested fix.
+
 ## [0.24.6] - 2026-11-26
 
 ### Fixed

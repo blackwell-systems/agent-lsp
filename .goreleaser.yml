@@ -31,9 +31,12 @@ archives:
     format_overrides:
       - goos: windows
         format: zip
+    # The archives hold the binary and nothing else. `agent-lsp update` up to
+    # v0.24.6 installs the first file in the archive, and documents sort ahead of
+    # the binary, so adding any file here breaks those installs (#87). "none*"
+    # matches nothing; an empty list would add GoReleaser's default documents.
     files:
-      - README.md
-      - CHANGELOG.md
+      - none*
 
 checksum:
   name_template: "checksums.txt"

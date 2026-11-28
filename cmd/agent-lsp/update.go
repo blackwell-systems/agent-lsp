@@ -2,16 +2,23 @@ package main
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 )
 
 // githubRelease represents the relevant fields from the GitHub Releases API.
@@ -105,9 +112,33 @@ func downloadToFile(client *http.Client, url, dir string) (string, error) {
 	return tmp.Name(), nil
 }
 
-// extractBinaryFromTarGz reads a .tar.gz and extracts the first regular file
-// (the binary) to a temporary file in dir. Returns the path to the extracted file.
-func extractBinaryFromTarGz(tarPath, dir string) (string, error) {
+// maxBinarySize bounds what is extracted from a release archive.
+const maxBinarySize = 512 << 20
+
+// binaryName is the executable's name inside a release archive.
+func binaryName(goos string) string {
+	if goos == "windows" {
+		return "agent-lsp.exe"
+	}
+	return "agent-lsp"
+}
+
+// extractBinary extracts the executable named for goos from a release archive
+// (.tar.gz, or .zip for Windows) to a temporary file in dir. The entry is chosen
+// by name: an archive without it is an error, never a reason to install some
+// other file in its place (#87).
+func extractBinary(archivePath, assetFile, goos, dir string) (string, error) {
+	want := binaryName(goos)
+	switch {
+	case strings.HasSuffix(assetFile, ".tar.gz"):
+		return extractFromTarGz(archivePath, want, dir)
+	case strings.HasSuffix(assetFile, ".zip"):
+		return extractFromZip(archivePath, want, dir)
+	}
+	return "", fmt.Errorf("unsupported archive %s", assetFile)
+}
+
+func extractFromTarGz(tarPath, want, dir string) (string, error) {
 	f, err := os.Open(tarPath)
 	if err != nil {
 		return "", err
@@ -124,28 +155,178 @@ func extractBinaryFromTarGz(tarPath, dir string) (string, error) {
 	for {
 		hdr, err := tr.Next()
 		if err == io.EOF {
-			return "", fmt.Errorf("no binary found in tarball")
+			return "", fmt.Errorf("archive does not contain %s", want)
 		}
 		if err != nil {
 			return "", fmt.Errorf("reading tar: %w", err)
 		}
-		// Skip directories; take the first regular file.
-		if hdr.Typeflag != tar.TypeReg {
+		if hdr.Typeflag != tar.TypeReg || path.Base(hdr.Name) != want {
 			continue
 		}
-
-		tmp, err := os.CreateTemp(dir, "agent-lsp-extracted-*")
-		if err != nil {
-			return "", err
-		}
-		if _, err := io.Copy(tmp, tr); err != nil {
-			tmp.Close()
-			os.Remove(tmp.Name())
-			return "", fmt.Errorf("extracting binary: %w", err)
-		}
-		tmp.Close()
-		return tmp.Name(), nil
+		return writeExtracted(tr, dir)
 	}
+}
+
+func extractFromZip(zipPath, want, dir string) (string, error) {
+	zr, err := zip.OpenReader(zipPath)
+	if err != nil {
+		return "", fmt.Errorf("opening zip: %w", err)
+	}
+	defer zr.Close()
+
+	for _, entry := range zr.File {
+		if !entry.Mode().IsRegular() || path.Base(entry.Name) != want {
+			continue
+		}
+		rc, err := entry.Open()
+		if err != nil {
+			return "", fmt.Errorf("reading zip: %w", err)
+		}
+		defer rc.Close()
+		return writeExtracted(rc, dir)
+	}
+	return "", fmt.Errorf("archive does not contain %s", want)
+}
+
+// writeExtracted copies r to a new executable temporary file in dir. The name
+// ends in .exe on Windows so the file can be run for verification.
+func writeExtracted(r io.Reader, dir string) (string, error) {
+	pattern := "agent-lsp-extracted-*"
+	if runtime.GOOS == "windows" {
+		pattern += ".exe"
+	}
+	tmp, err := os.CreateTemp(dir, pattern)
+	if err != nil {
+		return "", err
+	}
+	n, err := io.Copy(tmp, io.LimitReader(r, maxBinarySize+1))
+	if cErr := tmp.Close(); err == nil {
+		err = cErr
+	}
+	if err == nil && (n == 0 || n > maxBinarySize) {
+		err = fmt.Errorf("unexpected binary size %d", n)
+	}
+	if err == nil {
+		err = os.Chmod(tmp.Name(), 0o755)
+	}
+	if err != nil {
+		os.Remove(tmp.Name())
+		return "", fmt.Errorf("extracting binary: %w", err)
+	}
+	return tmp.Name(), nil
+}
+
+// verifyChecksum checks the file against its line in the release's
+// checksums.txt ("<sha256>  <asset name>").
+func verifyChecksum(filePath, assetFile, checksums string) error {
+	var want string
+	for _, line := range strings.Split(checksums, "\n") {
+		if fields := strings.Fields(line); len(fields) == 2 && fields[1] == assetFile {
+			want = strings.ToLower(fields[0])
+		}
+	}
+	if want == "" {
+		return fmt.Errorf("checksums.txt has no entry for %s", assetFile)
+	}
+	f, err := os.Open(filePath)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return err
+	}
+	if got := hex.EncodeToString(h.Sum(nil)); got != want {
+		return fmt.Errorf("checksum mismatch for %s: got %s, want %s", assetFile, got, want)
+	}
+	return nil
+}
+
+// checkRuns executes the new binary with --version, so a file that cannot run
+// on this machine is never installed.
+func checkRuns(binPath string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if out, err := exec.CommandContext(ctx, binPath, "--version").CombinedOutput(); err != nil {
+		return fmt.Errorf("the downloaded binary does not run: %w %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// replaceExecutable moves newPath over execPath. Windows cannot overwrite a
+// running executable but can rename it, so there the old one is moved aside
+// first and restored if the move fails.
+func replaceExecutable(newPath, execPath, goos string) error {
+	if goos != "windows" {
+		return os.Rename(newPath, execPath)
+	}
+	old := execPath + ".old"
+	_ = os.Remove(old) // left over from an earlier update
+	if err := os.Rename(execPath, old); err != nil {
+		return fmt.Errorf("moving the current binary aside: %w", err)
+	}
+	if err := os.Rename(newPath, execPath); err != nil {
+		if rErr := os.Rename(old, execPath); rErr != nil {
+			return fmt.Errorf("%w (and restoring %s failed: %v)", err, old, rErr)
+		}
+		return err
+	}
+	_ = os.Remove(old) // fails while the old process runs; removed next time
+	return nil
+}
+
+// installRelease downloads the platform's asset, verifies it and replaces
+// execPath with the binary inside. execPath is untouched unless every step
+// before the final replacement succeeds.
+func installRelease(client *http.Client, release *githubRelease, goos, goarch, execPath string) error {
+	asset, err := findAsset(release.Assets, goos, goarch)
+	if err != nil {
+		return err
+	}
+	var sumsURL string
+	for _, a := range release.Assets {
+		if a.Name == "checksums.txt" {
+			sumsURL = a.BrowserDownloadURL
+		}
+	}
+	if sumsURL == "" {
+		return fmt.Errorf("release %s has no checksums.txt", release.TagName)
+	}
+	execDir := filepath.Dir(execPath)
+
+	sumsPath, err := downloadToFile(client, sumsURL, execDir)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(sumsPath)
+	sums, err := os.ReadFile(sumsPath)
+	if err != nil {
+		return err
+	}
+
+	fmt.Printf("Downloading %s...\n", asset.Name)
+	dlPath, err := downloadToFile(client, asset.BrowserDownloadURL, execDir)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(dlPath)
+	if err := verifyChecksum(dlPath, asset.Name, string(sums)); err != nil {
+		return err
+	}
+
+	newBinary, err := extractBinary(dlPath, asset.Name, goos, execDir)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(newBinary) // no-op once it has been moved into place
+	if err := checkRuns(newBinary); err != nil {
+		return err
+	}
+	if err := replaceExecutable(newBinary, execPath, goos); err != nil {
+		return fmt.Errorf("replacing binary: %w", err)
+	}
+	return nil
 }
 
 func runUpdate(args []string) {
@@ -182,13 +363,6 @@ func runUpdate(args []string) {
 		return
 	}
 
-	// Locate the correct asset for this platform.
-	asset, err := findAsset(release.Assets, runtime.GOOS, runtime.GOARCH)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-		os.Exit(1)
-	}
-
 	// Resolve the path of the running binary.
 	execPath, err := os.Executable()
 	if err != nil {
@@ -200,40 +374,9 @@ func runUpdate(args []string) {
 		fmt.Fprintf(os.Stderr, "Error resolving symlinks: %v\n", err)
 		os.Exit(1)
 	}
-	execDir := filepath.Dir(execPath)
 
-	fmt.Printf("Downloading %s...\n", asset.Name)
-	dlPath, err := downloadToFile(client, asset.BrowserDownloadURL, execDir)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-		os.Exit(1)
-	}
-	defer os.Remove(dlPath) // clean up if something goes wrong
-
-	var newBinaryPath string
-	if strings.HasSuffix(asset.Name, ".tar.gz") {
-		newBinaryPath, err = extractBinaryFromTarGz(dlPath, execDir)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error extracting archive: %v\n", err)
-			os.Exit(1)
-		}
-		os.Remove(dlPath) // remove tarball; keep extracted binary
-	} else {
-		// Raw binary or zip; for now treat as raw binary.
-		newBinaryPath = dlPath
-	}
-
-	// Set executable permissions.
-	if err := os.Chmod(newBinaryPath, 0755); err != nil {
-		fmt.Fprintf(os.Stderr, "Error setting permissions: %v\n", err)
-		os.Remove(newBinaryPath)
-		os.Exit(1)
-	}
-
-	// Atomic replace: rename new binary over current binary.
-	if err := os.Rename(newBinaryPath, execPath); err != nil {
-		fmt.Fprintf(os.Stderr, "Error replacing binary: %v\n", err)
-		os.Remove(newBinaryPath)
+	if err := installRelease(client, release, runtime.GOOS, runtime.GOARCH, execPath); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\nThe installed agent-lsp was not changed.\n", err)
 		os.Exit(1)
 	}
 
