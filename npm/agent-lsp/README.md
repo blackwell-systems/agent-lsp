@@ -6,7 +6,7 @@
 
 ## Why
 
-AI coding agents navigate code with grep and file reads. This wastes 5-34x more tokens than necessary and produces 92-99% false positives on symbol lookups. Language servers already have the answers; agent-lsp makes them accessible via MCP.
+AI coding agents navigate code with grep and file reads. In our measurements this used 2-34x more tokens than language server queries, and 92-99% of text matches for a common symbol name were false positives. Language servers already have the answers; agent-lsp makes them accessible via MCP.
 
 ## Install
 
@@ -54,7 +54,7 @@ Measured across 5 codebases (Go, TypeScript, Python):
 | agent-lsp | 15K | 5x |
 | Hono (TypeScript) | 24K | 13x |
 | FastAPI (Python) | 33K | 2x |
-| Next.js (TypeScript) | 196K | 5x |
+| Next.js (TypeScript) | 196K | 2x |
 | HashiCorp Consul (Go) | 319K | 34x |
 
 Full experiment: [agent-lsp.com/guide/token-savings](https://agent-lsp.com/guide/token-savings/)

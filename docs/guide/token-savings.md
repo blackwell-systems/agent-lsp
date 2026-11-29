@@ -2,7 +2,7 @@
 
 How much context does an AI agent consume when navigating code with grep/read
 versus structured LSP calls? This experiment measures the bytes flowing through
-each approach on real codebases across three languages and four projects.
+each approach on real codebases across three languages and five projects.
 
 ### Key findings
 
@@ -11,23 +11,26 @@ each approach on real codebases across three languages and four projects.
 | agent-lsp | Go | 15K | **5x** | **96x** | 92% noise | ~1.3M |
 | Hono | TypeScript | 24K | **13x** | **1,441x** | 93% noise | ~1.2M |
 | FastAPI | Python | 33K | **2x** | **116x** | 97% noise | ~693K |
-| Next.js | TypeScript | 196K | **5x** | **52x** | 98% noise | ~1.1M |
+| Next.js | TypeScript | 196K | **2x** | **52x** | 98% noise | ~689K |
 | HashiCorp Consul | Go | 319K | **34x** | **97x** | 99% noise | ~13.1M |
 
-- **`/lsp-rename` saves 92-1,441x consistently.** The grep agent must read every file
+- **`/lsp-rename` saves 52-1,441x.** The grep agent must read every file
   containing the symbol to safely rename it; LSP does it atomically in 3 calls.
-- **92-99% of grep results are false positives.** Grep matches strings; LSP returns
+- **92-99% of grep matches for a common symbol name are false positives.** Grep matches strings; LSP returns
   only actual symbol references. On consul (319K lines), grep for `Close` returned
   1,156 matches; only 12 are real references.
-- **Savings scale with codebase size.** 5x at 15K lines, 21x at 319K lines.
-- **Speculative execution (`/lsp-safe-edit`): 60x.** Preview an edit without touching
-  disk. The grep agent must edit, build (1.3s), revert, re-build. LSP answers in 2ms.
-- **Code Map (`/lsp-understand`): 6x, 936 grep calls reduced to 162.** Full file
-  analysis with hover, references, and call hierarchy for every exported symbol.
-- **Edit safety: 23-656x.** Structured diagnostics vs raw compiler output.
+- **Savings vary by codebase.** Overall 2x to 34x. The largest codebase (Consul,
+  319K lines) saw the most, but size alone does not predict savings: Next.js
+  (196K lines) and FastAPI (33K lines) both came out near 2x.
+- **Speculative execution (`/lsp-safe-edit`): 17-364x.** Preview an edit without
+  touching disk. The grep agent must edit, build, revert and re-build.
+- **Code Map (`/lsp-understand`): 2-86x.** On agent-lsp, 936 grep calls became 162.
+  Full file analysis with hover, references, and call hierarchy for every exported
+  symbol.
+- **Edit safety: 17-656x.** Structured diagnostics vs raw compiler output.
 - **Interface implementations: 1,002-1,813x** (Go). Grep cannot determine which types
   satisfy an interface without reading every file.
-- **Multi-hop call chains: 9-12x, 87-311x faster** (Go).
+- **Multi-hop call chains: 8-9x, 112-548x faster** (Go).
 
 **Methodology:**
 - **Grep/Read** = total bytes of grep output + file content read + build/test output.
@@ -168,7 +171,7 @@ go run ./experiments/token-savings --root /path/to/project --output docs/guide/t
 Prerequisites: language server on PATH (`gopls`, `pyright-langserver`, or `typescript-language-server`).
 
 Source: [`experiments/token-savings/main.go`](../../experiments/token-savings/main.go)
-### src (196,523 lines, 1201 files)
+### Next.js `src` (196,523 lines, 1201 files)
 
 **Simple tasks**
 

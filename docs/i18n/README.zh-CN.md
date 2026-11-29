@@ -94,7 +94,7 @@ agent-lsp 的 CI 在每次推送时都会针对真实的固定装置代码库运
 
 ### Token 节省
 
-在相同任务上，结构化的 LSP 响应比 grep/read 使用的 token **少 5-34 倍**。在 HashiCorp Consul（31.9 万行代码）上，一次影响范围分析通过 grep 使用 17.7MB，而通过 LSP 仅使用 841KB，将 5,534 次工具调用减少到 119 次。节省效果随代码库规模而扩大。完整实验（涵盖五个代码库）参见 [docs/guide/token-savings.md](../../docs/guide/token-savings.md)。
+在相同任务上，结构化的 LSP 响应比 grep/read 使用的 token **少 2-34 倍**。在 HashiCorp Consul（31.9 万行代码）上，一次影响范围分析通过 grep 使用 17.7MB，而通过 LSP 仅使用 841KB，将 5,534 次工具调用减少到 119 次。节省效果因代码库而异：规模最大的代码库节省最多，但规模本身并不能决定节省幅度。完整实验（涵盖五个代码库）参见 [docs/guide/token-savings.md](../../docs/guide/token-savings.md)。
 
 ### Token 优化输出（GCF）
 

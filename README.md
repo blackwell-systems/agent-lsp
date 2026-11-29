@@ -106,7 +106,7 @@ See [`refactor`](./docs/reference/tools.md#refactor) in the tool reference.
 
 ### Token savings
 
-Structured LSP responses use **5-34x fewer tokens** than grep/read on the same tasks. On HashiCorp Consul (319K lines), a blast-radius analysis uses 17.7MB via grep vs 841KB via LSP, reducing 5,534 tool calls to 119. Savings scale with codebase size. See [docs/guide/token-savings.md](./docs/guide/token-savings.md) for the full experiment across five codebases.
+Structured LSP responses use **2-34x fewer tokens** than grep/read on the same tasks. On HashiCorp Consul (319K lines), a blast-radius analysis uses 17.7MB via grep vs 841KB via LSP, reducing 5,534 tool calls to 119. Savings vary by codebase: the largest saw the most, but size alone does not predict them. See [docs/guide/token-savings.md](./docs/guide/token-savings.md) for the full experiment across five codebases.
 
 ### Token-optimized output (GCF)
 
