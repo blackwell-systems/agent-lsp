@@ -6,6 +6,7 @@ The format is based on Keep a Changelog, Semantic Versioning.
 ## [Unreleased]
 
 ### Fixed
+- **`get_diagnostics` waited 25 seconds for servers that only answer pull requests** ([#88](https://github.com/blackwell-systems/agent-lsp/issues/88)): typescript-go (`tsgo --lsp --stdio`, the TypeScript 7 language server) pushes diagnostics only for `tsconfig.json` and gives per-file diagnostics only when asked with `textDocument/diagnostic`. agent-lsp waited the full 25 seconds for a push before asking, so every call took 25 seconds, and a client that timed out first got no diagnostics. When a server supports pull diagnostics and has pushed nothing for a document within 5 seconds, agent-lsp now asks for it directly; documents the server does push for are still waited on as before. Reported by [@Jictyvoo](https://github.com/Jictyvoo).
 - **`agent-lsp update` failed on shared networks**: GitHub limits anonymous API requests per IP address. When it refuses the release lookup for that, the updater now repeats it with `GITHUB_TOKEN` or `GH_TOKEN` if one is set (sent only to that API request), and the error says a rate limit is the likely cause.
 
 ## [0.24.7] - 2026-11-28

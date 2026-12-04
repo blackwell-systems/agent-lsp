@@ -76,7 +76,7 @@ func HandleGetDiagnostics(ctx context.Context, client *lsp.LSPClient, args map[s
 		mark.Version, _ = client.DocumentVersion(uri)
 		marks[uri] = mark
 	}
-	settled, err := lsp.WaitForDiagnosticsSettled(ctx, client, queriedURIs, marks, 25000)
+	settled, err := waitForDiagnostics(ctx, client, queriedURIs, marks)
 	if err != nil {
 		return types.ErrorResult(fmt.Sprintf("waiting for diagnostics: %s", err)), nil
 	}
@@ -235,6 +235,49 @@ func classifyDiagnosticsChannel(client *lsp.LSPClient, uris []string, pullLive m
 		}
 	}
 	return deadURIs, liveCount
+}
+
+// diagnosticsWaitMs bounds how long get_diagnostics waits for pushed
+// diagnostics. pushGraceMs is how long it waits for a server that also answers
+// pull requests to push anything at all for a document.
+const (
+	diagnosticsWaitMs = 25000
+	pushGraceMs       = 5000
+)
+
+// waitForDiagnostics waits for pushed diagnostics for uris. A server that
+// declares pull diagnostics may push nothing for a document and only answer
+// textDocument/diagnostic (typescript-go publishes only for tsconfig.json,
+// issue #88). Waiting the full timeout for such a document only delays the
+// pull that follows, and a client that times out first never gets an answer.
+// So when pull is available, a document that has received no publication at
+// all within pushGraceMs is left to the pull fallback, and only documents the
+// server does push for are waited on for the rest of the timeout.
+func waitForDiagnostics(ctx context.Context, client *lsp.LSPClient, uris []string, marks map[string]lsp.DiagnosticsMark) (bool, error) {
+	if !client.SupportsPullDiagnostics() || !pullDiagnosticsEnabled() {
+		return lsp.WaitForDiagnosticsSettled(ctx, client, uris, marks, diagnosticsWaitMs)
+	}
+	start := time.Now()
+	settled, err := lsp.WaitForDiagnosticsSettled(ctx, client, uris, marks, pushGraceMs)
+	if err != nil || settled {
+		return settled, err
+	}
+	var pushed []string
+	for _, uri := range uris {
+		if client.HasPublishedDiagnostics(uri) {
+			pushed = append(pushed, uri)
+		}
+	}
+	if len(pushed) == 0 {
+		// Every document is left to the pull fallback, which reports any it
+		// cannot verify.
+		return true, nil
+	}
+	remaining := diagnosticsWaitMs - int(time.Since(start).Milliseconds())
+	if remaining <= 0 {
+		return false, nil
+	}
+	return lsp.WaitForDiagnosticsSettled(ctx, client, pushed, marks, remaining)
 }
 
 // pullDiagnosticsEnabled reports whether the pull fallback is enabled. The
