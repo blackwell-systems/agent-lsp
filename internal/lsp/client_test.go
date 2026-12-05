@@ -953,3 +953,22 @@ func TestReopenDocument_GleamLanguageID(t *testing.T) {
 		})
 	}
 }
+
+func TestOnSaveDiagnosticSources(t *testing.T) {
+	for path, want := range map[string]bool{
+		"/usr/bin/rust-analyzer":        true,
+		"/opt/bin/rust-analyzer.exe":    true,
+		"/usr/bin/gopls":                false,
+		"/opt/rust-analyzer-wrapper.sh": false,
+	} {
+		c := NewLSPClient(path, nil)
+		got := c.OnSaveDiagnosticSources()
+		if (got != nil) != want || (want && !(got["rustc"] && got["clippy"])) {
+			t.Errorf("%s: OnSaveDiagnosticSources() = %v, want rust-analyzer sources: %v", path, got, want)
+		}
+	}
+	var nilClient *LSPClient
+	if nilClient.OnSaveDiagnosticSources() != nil {
+		t.Error("nil client must report no sources")
+	}
+}

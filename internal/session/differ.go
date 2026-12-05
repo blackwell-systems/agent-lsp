@@ -139,6 +139,24 @@ func filterSignificant(diags []types.LSPDiagnostic) []types.LSPDiagnostic {
 	return out
 }
 
+// withoutSources drops diagnostics whose source is in sources. A speculative
+// edit is never saved, so diagnostics a server computes from the files on disk
+// (see LSPClient.OnSaveDiagnosticSources) cannot reflect it: when they appear in
+// only one of the two snapshots, because the server cleared them while a check
+// reran, they read as an error the edit introduced or resolved.
+func withoutSources(diags []types.LSPDiagnostic, sources map[string]bool) []types.LSPDiagnostic {
+	if len(sources) == 0 {
+		return diags
+	}
+	out := make([]types.LSPDiagnostic, 0, len(diags))
+	for _, d := range diags {
+		if !sources[d.Source] {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
 // SeverityString converts an LSP severity int to a human-readable string.
 // LSP severity values: 1=error, 2=warning, 3=info, 4=hint
 func SeverityString(severity int) string {

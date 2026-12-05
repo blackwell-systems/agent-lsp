@@ -357,7 +357,7 @@ Cross-file diagnostic propagation behavior by server:
 |--------|----------------------|-----------------------------|
 | gopls | High (re-typechecks importing packages) | 2-5s |
 | tsserver | Good (project-wide) | 1-3s |
-| rust-analyzer | High | 2-4s |
+| rust-analyzer | Partial (its own analysis only; type errors come from `cargo check` on the saved file, see below) | 2-4s |
 | pyright-langserver | High (project-wide type graph) | 1-3s |
 | clangd | Partial (single TU; cross-TU via rebuild) | 2-5s |
 | csharp-ls | Good (Roslyn workspace model) | 1-4s |
@@ -442,9 +442,11 @@ Position matching uses post-edit coordinates. Baseline diagnostics reflect pre-e
 - `"high"`: single-file, diagnostics settled within timeout
 - `"partial"`: timed out, returned snapshot may be incomplete
 - `"eventual"`: workspace scope, cross-file propagation may be incomplete
-- `"low"`: a clean result (`net_delta <= 0`) read while the server still had active `$/progress` work (indexing, cache priming, `cargo check`). "No errors" may just mean the analysis had not run yet, so do not treat it as an all-clear. A result that surfaced errors (`net_delta > 0`) is never downgraded — errors do not appear spuriously.
+- `"low"`: a clean result (`net_delta <= 0`) read while the server still had active `$/progress` work (indexing, cache priming, `cargo check`). "No errors" may just mean the analysis had not run yet, so do not treat it as an all-clear. A result that surfaced errors (`net_delta > 0`) is never downgraded.
 
 `safe_apply_edit` only writes when the preview is verified: it refuses when `net_delta > 0`, when `timeout` is true, or when `confidence` is `"partial"` or `"low"` (`internal/tools/safe_edit.go`).
+
+**Rust (rust-analyzer):** rust-analyzer reports type errors and most compiler warnings from `cargo check`, which runs on the files saved on disk (diagnostic sources `rustc` and `clippy`). A speculative edit is never saved, so those diagnostics cannot reflect it, and they are left out of the comparison: counting them made a comment-only edit look like it introduced a warning when rust-analyzer had briefly cleared them during a re-check. As a result a simulated Rust edit is checked only by rust-analyzer's own analysis (syntax, name resolution, unresolved imports and similar). **A clean result does not mean the edit type-checks:** build with `run_build` (`cargo check`) after applying it.
 
 Note: `affected_symbols` and `edit_risk_score` were planned fields that were not implemented. The shipped `EvaluationResult` type contains only the fields shown above.
 

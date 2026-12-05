@@ -1182,6 +1182,29 @@ func (c *LSPClient) isJDTLS() bool {
 	return strings.Contains(strings.ToLower(base), "jdtls")
 }
 
+// isRustAnalyzer reports whether the server is rust-analyzer, by binary name
+// or by the name it reports in serverInfo.
+func (c *LSPClient) isRustAnalyzer() bool {
+	if strings.TrimSuffix(filepath.Base(c.serverPath), ".exe") == "rust-analyzer" {
+		return true
+	}
+	name, _ := c.GetServerInfo()
+	return name == "rust-analyzer"
+}
+
+// OnSaveDiagnosticSources returns the diagnostic sources this server computes
+// from the files on disk rather than from the documents open in the editor.
+// rust-analyzer reports `cargo check` and `cargo clippy` results under the
+// sources "rustc" and "clippy": they describe the last saved file, so they
+// cannot reflect an unsaved or simulated edit, and they disappear and return
+// while a check reruns. Returns nil for servers with no such sources.
+func (c *LSPClient) OnSaveDiagnosticSources() map[string]bool {
+	if c != nil && c.isRustAnalyzer() {
+		return map[string]bool{"rustc": true, "clippy": true}
+	}
+	return nil
+}
+
 // isGopls reports whether the server binary is gopls.
 func (c *LSPClient) isGopls() bool {
 	return isGoplsPath(c.serverPath)

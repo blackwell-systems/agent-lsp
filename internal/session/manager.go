@@ -297,13 +297,16 @@ func (m *SessionManager) Evaluate(ctx context.Context, sessionID, scope string, 
 		}
 	}
 
-	// For each file in baselines, compute diff.
+	// For each file in baselines, compute diff. Diagnostics the server
+	// computes from the saved file cannot reflect the simulated edit, so they
+	// are left out of both sides.
+	onSave := session.Client.OnSaveDiagnosticSources()
 	for uri, baseline := range session.Baselines {
 		current, ok := pulled[uri]
 		if !ok {
 			current = session.Client.GetDiagnostics(uri)
 		}
-		introduced, resolved := DiffDiagnostics(baseline.Diagnostics, current)
+		introduced, resolved := DiffDiagnostics(withoutSources(baseline.Diagnostics, onSave), withoutSources(current, onSave))
 		allIntroduced = append(allIntroduced, introduced...)
 		allResolved = append(allResolved, resolved...)
 	}
