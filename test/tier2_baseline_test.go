@@ -251,7 +251,28 @@ var tier2Baseline = map[string]map[string]expectedTier2Status{
 
 	"TypeScript": defaultAllowedSkip(nil),
 	"Python":     defaultAllowedSkip(nil),
-	"Rust":       defaultAllowedSkip(nil),
+	// Python-ty (Astral's ty server) on the Python fixture: derived from a
+	// local run of ty 1.1.0. The tools ty answers itself are pinned "pass";
+	// formatting (ty does not format) and environment-dependent tools stay
+	// allowed-skip.
+	"Python-ty": defaultAllowedSkip(map[string]expectedTier2Status{
+		"list_symbols":            statusPass,
+		"go_to_definition":        statusPass,
+		"find_references":         statusPass,
+		"get_completions":         statusPass,
+		"find_symbol":             statusPass,
+		"inspect_symbol":          statusPass,
+		"find_callers":            statusPass,
+		"get_semantic_tokens":     statusPass,
+		"get_signature_help":      statusPass,
+		"get_document_highlights": statusPass,
+		"get_inlay_hints":         statusPass,
+		"prepare_rename":          statusPass,
+		"rename_symbol":           statusPass,
+		"go_to_type_definition":   statusPass,
+		"go_to_implementation":    statusPass,
+	}),
+	"Rust": defaultAllowedSkip(nil),
 
 	// Java: continue-on-error CI job (jdtls cold-start is flaky). Its tool
 	// coverage is minimal in the matrix; tolerate failures liberally.

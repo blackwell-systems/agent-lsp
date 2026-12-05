@@ -6,6 +6,7 @@
 |----------|--------|---------|
 | TypeScript / JavaScript | `typescript-language-server` | `npm i -g typescript-language-server typescript@6` |
 | Python | `pyright-langserver` | `npm i -g pyright` |
+| Python (ty) | `ty` (Astral) | `uv tool install ty`, `pip install ty`, or [GitHub releases](https://github.com/astral-sh/ty/releases); run as `ty server`, for example `agent-lsp python:ty,server` |
 | Go | `gopls` | `go install golang.org/x/tools/gopls@latest` |
 | Rust | `rust-analyzer` | `rustup component add rust-analyzer` |
 | C / C++ | `clangd` | `apt install clangd` / `brew install llvm` |
@@ -41,7 +42,7 @@ TypeScript 7 ships without `tsserver`, which typescript-language-server needs, s
 
 ### Auto-detection coverage
 
-Running agent-lsp with no arguments (or `--auto`) auto-detects only the servers listed in `internal/config/autodetect.go`: `gopls` (Go), `typescript-language-server` (TypeScript, JavaScript), `pyright-langserver` (Python), `rust-analyzer` (Rust), `clangd` (C, C++), `solargraph` (Ruby), `yaml-language-server` (YAML), `vscode-json-language-server` (JSON), `docker-langserver` (Dockerfile), `csharp-ls` (C#), `jdtls` (Java), `kotlin-language-server` (Kotlin), `intelephense` (PHP), `mql-lsp-server` (MQL4/MQL5), `cl-lsp` (Common Lisp), and for SQL `postgres-language-server` (started with `lsp-proxy`), falling back to `sqls` when it is not installed.
+Running agent-lsp with no arguments (or `--auto`) auto-detects only the servers listed in `internal/config/autodetect.go`: `gopls` (Go), `typescript-language-server` (TypeScript, JavaScript), `pyright-langserver` (Python, or Astral's `ty server` when Pyright is not installed), `rust-analyzer` (Rust), `clangd` (C, C++), `solargraph` (Ruby), `yaml-language-server` (YAML), `vscode-json-language-server` (JSON), `docker-langserver` (Dockerfile), `csharp-ls` (C#), `jdtls` (Java), `kotlin-language-server` (Kotlin), `intelephense` (PHP), `mql-lsp-server` (MQL4/MQL5), `cl-lsp` (Common Lisp), and for SQL `postgres-language-server` (started with `lsp-proxy`), falling back to `sqls` when it is not installed.
 
 Every other language in the table above needs an explicit server: pass `language:binary` arguments (for example `agent-lsp lua:lua-language-server`, with extra server args after commas: `css:vscode-css-language-server,--stdio`), or a config file with `--config /path/to/lsp-mcp.json` (or `--merge-config` to overlay it on the auto-detected servers).
 
@@ -110,6 +111,7 @@ The cells below are generated from CI's own results (the summary table `TestMult
 |----------|--------|---------|------------|------------|-------------|-----------|--------|-------------|----------------|-------|-----------|---------|----------|
 | TypeScript | pass | pass | pass | pass | pass | pass | pass | — | — | pass | — | pass | — |
 | Python | pass | pass | pass | pass | pass | pass | — | — | — | pass | pass | — | pass |
+| Python (ty) | pass | pass | pass | pass | pass | pass | — | — | — | pass | pass | pass | pass |
 | Go | pass | pass | pass | pass | pass | pass | pass | — | — | pass | — | — | pass |
 | Rust | pass | pass | pass | pass | pass | pass | pass | — | — | pass | — | pass | — |
 | Java | pass | pass | — | pass | pass | pass | pass | — | — | pass | pass | pass | — |
@@ -157,6 +159,7 @@ See [ci-notes.md](../architecture/ci-notes.md) for per-language CI quirks.
 |---|---|---|
 | TypeScript | typescript-language-server | stable |
 | Python | pyright-langserver | stable |
+| Python | ty (Astral) | stable |
 | Go | gopls | stable |
 | Rust | rust-analyzer | stable |
 | Java | jdtls | stable (Java 25; cold-start indexing is slow) |
@@ -196,7 +199,7 @@ See [ci-notes.md](../architecture/ci-notes.md) for per-language CI quirks.
 
 | Job | Languages | Runner |
 |---|---|---|
-| `multi-lang-core` | Go, TypeScript, Python, Rust, Kotlin | ubuntu-latest |
+| `multi-lang-core` | Go, TypeScript, Python (Pyright and ty), Rust, Kotlin | ubuntu-latest |
 | `multi-lang-java` | Java | ubuntu-latest (continue-on-error) |
 | `multi-lang-extended` | C, C++, JavaScript, PHP, Ruby, YAML, JSON, Dockerfile, C#, CSS, HTML | ubuntu-latest |
 | `multi-lang-zig` | Zig | ubuntu-latest |

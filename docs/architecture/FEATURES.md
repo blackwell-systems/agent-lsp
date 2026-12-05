@@ -483,6 +483,7 @@ warnings: [roots that failed indexing]
 |----------|---------------|-----------|-------|
 | TypeScript | `typescript-language-server` | passing | `npm i -g typescript-language-server typescript@6` |
 | Python | `pyright-langserver` | passing | `npm i -g pyright`; **daemon mode**: persistent broker for large repos (validated on FastAPI, 1,119 files) |
+| Python (ty) | `ty server` (Astral) | passing | release binary pinned by sha256; same fixture as Pyright |
 | Go | `gopls` | passing | `go install golang.org/x/tools/gopls@latest` |
 | Rust | `rust-analyzer` | passing | `rustup component add rust-analyzer` |
 | Java | `jdtls` | passing | current eclipse.jdt.ls snapshots need Java 25; cold-start indexing is slow |

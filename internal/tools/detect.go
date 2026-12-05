@@ -41,6 +41,7 @@ var knownServers = []lspServerDef{
 	{Language: "typescript", Binary: "typescript-language-server", Args: []string{"--stdio"}, DisplayName: "typescript-language-server"},
 	{Language: "javascript", Binary: "typescript-language-server", Args: []string{"--stdio"}, DisplayName: "typescript-language-server"},
 	{Language: "python", Binary: "pyright-langserver", Args: []string{"--stdio"}, DisplayName: "pyright"},
+	{Language: "python", Binary: "ty", Args: []string{"server"}, DisplayName: "ty"},
 	{Language: "rust", Binary: "rust-analyzer", Args: nil, DisplayName: "rust-analyzer"},
 	{Language: "java", Binary: "jdtls", Args: nil, DisplayName: "jdtls"},
 	{Language: "c", Binary: "clangd", Args: nil, DisplayName: "clangd"},

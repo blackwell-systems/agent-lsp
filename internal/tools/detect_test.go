@@ -236,3 +236,36 @@ func TestHandleDetectLspServers_SQLServerOrder(t *testing.T) {
 		t.Errorf("none installed: not_installed = %v", got.NotInstalled)
 	}
 }
+
+// Python suggests Pyright first and Astral's ty when Pyright is absent.
+func TestHandleDetectLspServers_PythonServerOrder(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "main.py"), []byte("print(1)\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	detect := func(binaries ...string) []string {
+		t.Helper()
+		bin := t.TempDir()
+		for _, b := range binaries {
+			if err := os.WriteFile(filepath.Join(bin, b), []byte("#!/bin/sh\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Setenv("PATH", bin)
+		r, err := HandleDetectLspServers(context.Background(), nil, map[string]any{"workspace_dir": dir})
+		if err != nil || r.IsError {
+			t.Fatalf("detect: %v %v", err, r)
+		}
+		var result DetectResult
+		if err := json.Unmarshal([]byte(r.Content[0].Text), &result); err != nil {
+			t.Fatal(err)
+		}
+		return result.SuggestedConfig
+	}
+	if got := detect("pyright-langserver", "ty"); len(got) != 1 || got[0] != "python:pyright-langserver,--stdio" {
+		t.Errorf("both installed: %v", got)
+	}
+	if got := detect("ty"); len(got) != 1 || got[0] != "python:ty,server" {
+		t.Errorf("ty only: %v", got)
+	}
+}

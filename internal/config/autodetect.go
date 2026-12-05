@@ -24,7 +24,9 @@ var knownServers = map[string]ServerSpec{
 	"go":         {Binary: "gopls", Args: nil, Extensions: []string{"go"}},
 	"typescript": {Binary: "typescript-language-server", Args: []string{"--stdio"}, Extensions: []string{"ts", "tsx"}},
 	"javascript": {Binary: "typescript-language-server", Args: []string{"--stdio"}, Extensions: []string{"js", "jsx", "mjs", "cjs"}},
-	"python":     {Binary: "pyright-langserver", Args: []string{"--stdio"}, Extensions: []string{"py", "pyw"}},
+	// Python: Pyright, with Astral's ty as the fallback when Pyright is absent.
+	"python": {Binary: "pyright-langserver", Args: []string{"--stdio"}, Extensions: []string{"py", "pyw"},
+		Fallback: &ServerSpec{Binary: "ty", Args: []string{"server"}, Extensions: []string{"py", "pyw"}}},
 	"rust":       {Binary: "rust-analyzer", Args: nil, Extensions: []string{"rs"}},
 	"c":          {Binary: "clangd", Args: nil, Extensions: []string{"c", "h"}},
 	"cpp":        {Binary: "clangd", Args: nil, Extensions: []string{"cpp", "cc", "cxx", "c++", "hpp", "hxx"}},

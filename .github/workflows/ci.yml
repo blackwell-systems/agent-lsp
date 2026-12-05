@@ -96,8 +96,20 @@ jobs:
           sudo unzip -q /tmp/kls.zip -d /opt/kls
           sudo ln -sf /opt/kls/server/bin/kotlin-language-server /usr/local/bin/kotlin-language-server
 
+      # Astral's ty, the second Python server. Release binary pinned with its
+      # checksum; bump both together.
+      - name: Install ty
+        run: |
+          TY_VERSION=1.1.0
+          TY_SHA256=097a284d737e32e26cd7eed8b2677516edaa960a91a9dc961356af5cbc7bc4c1
+          curl -fsSL "https://github.com/astral-sh/ty/releases/download/${TY_VERSION}/ty-x86_64-unknown-linux-gnu.tar.gz" -o /tmp/ty.tar.gz
+          echo "${TY_SHA256}  /tmp/ty.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/ty.tar.gz -C /tmp
+          sudo install -m 755 /tmp/ty-x86_64-unknown-linux-gnu/ty /usr/local/bin/ty
+          ty --version
+
       - name: Run core language tests
-        run: GOWORK=off go test -v -run "TestMultiLanguage/^(Go|TypeScript|Python|Rust|Kotlin)$" ./test/ -timeout 30m
+        run: GOWORK=off go test -v -run "TestMultiLanguage/^(Go|TypeScript|Python|Python-ty|Rust|Kotlin)$" ./test/ -timeout 30m
 
   # Java (jdtls) — isolated job to avoid memory contention with other language servers.
   # jdtls cold-start requires sole access to runner memory; SIGTERM under multi-server
