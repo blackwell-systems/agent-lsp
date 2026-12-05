@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, Semantic Versioning.
 
-## [Unreleased]
+## [0.25.0] - 2026-12-04
 
 ### Added
 - **Astral's ty as a Python language server**: [ty](https://github.com/astral-sh/ty), the Rust-based Python type checker and language server (1.0 released December 1, 2026), is supported and CI-verified alongside Pyright on the same fixture, run as `ty server` (`agent-lsp python:ty,server`). On that fixture it passes every navigation, rename, completion, hover, signature-help, inlay-hint and semantic-token check; it does not format code. Diagnostics and speculative previews work with it. Auto-detection still prefers Pyright and now falls back to ty when Pyright is not installed, and `detect_lsp_servers` suggests them in that order.
