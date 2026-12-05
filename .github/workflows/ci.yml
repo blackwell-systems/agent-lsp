@@ -119,6 +119,10 @@ jobs:
           # The pinned jdtls snapshot requires Java 25 (its bundles declare
           # osgi.ee JavaSE 25); on Java 21 it exits with code 13.
           java-version: '25'
+          # Cache Maven's downloads: fetching plugins from Maven Central on
+          # every run failed the job intermittently before any test ran.
+          cache: maven
+          cache-dependency-path: test/fixtures/java/pom.xml
 
       - name: Build
         run: GOWORK=off go build ./...
@@ -151,7 +155,14 @@ jobs:
           echo "jdtls installed at $(which jdtls)"
 
       - name: Compile Java fixture (jdtls needs target/classes)
-        run: cd test/fixtures/java && mvn -q compile
+        run: |
+          cd test/fixtures/java
+          # Retry transient Maven Central download failures.
+          for attempt in 1 2 3; do
+            mvn -q -B compile && exit 0
+            echo "mvn compile failed (attempt $attempt); retrying"; sleep 20
+          done
+          exit 1
 
       - name: Create jdtls workspace dirs
         run: |
@@ -554,6 +565,10 @@ jobs:
           # The pinned jdtls snapshot requires Java 25 (its bundles declare
           # osgi.ee JavaSE 25); on Java 21 it exits with code 13.
           java-version: '25'
+          # Cache Maven's downloads: fetching plugins from Maven Central on
+          # every run failed the job intermittently before any test ran.
+          cache: maven
+          cache-dependency-path: test/fixtures/java/pom.xml
 
       - name: Build
         run: GOWORK=off go build ./...
@@ -608,7 +623,14 @@ jobs:
           sudo chmod +x /usr/local/bin/jdtls
 
       - name: Compile Java fixture (jdtls needs target/classes)
-        run: cd test/fixtures/java && mvn -q compile
+        run: |
+          cd test/fixtures/java
+          # Retry transient Maven Central download failures.
+          for attempt in 1 2 3; do
+            mvn -q -B compile && exit 0
+            echo "mvn compile failed (attempt $attempt); retrying"; sleep 20
+          done
+          exit 1
 
       - name: Create jdtls workspace dir
         run: mkdir -p /tmp/jdtls-workspace-speculative-test
@@ -779,7 +801,7 @@ jobs:
           chmod +x "$HOME/.roswell/bin/cl-lsp"
 
       - name: Add cl-lsp to PATH
-        run: echo "$HOME/.roswell/bin" >> $GITHUB_PATH
+        run: echo "$HOME/.roswell/bin" >> "$GITHUB_PATH"
 
       - name: Run Lisp tests
         run: GOWORK=off go test -v -run "TestMultiLanguage/^Lisp$" ./test/ -timeout 10m
@@ -806,7 +828,7 @@ jobs:
         run: nix profile install github:oxalica/nil
 
       - name: Add nil to PATH
-        run: echo "$HOME/.nix-profile/bin" >> $GITHUB_PATH
+        run: echo "$HOME/.nix-profile/bin" >> "$GITHUB_PATH"
 
       - name: Run Nix tests
         run: GOWORK=off go test -v -run "TestMultiLanguage/^Nix$" ./test/ -timeout 10m

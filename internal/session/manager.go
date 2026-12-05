@@ -312,6 +312,10 @@ func (m *SessionManager) Evaluate(ctx context.Context, sessionID, scope string, 
 	}
 
 	netDelta := len(allIntroduced) - len(allResolved)
+	var note string
+	if len(onSave) > 0 {
+		note = onSaveTypeCheckNote
+	}
 
 	// session.Client is normally non-nil; guard anyway because the rest of this
 	// method already tolerates a nil client when there are no baselines to diff.
@@ -332,8 +336,14 @@ func (m *SessionManager) Evaluate(ctx context.Context, sessionID, scope string, 
 		Confidence:       confidence,
 		Timeout:          timedOut,
 		DurationMs:       time.Since(start).Milliseconds(),
+		Note:             note,
 	}, nil
 }
+
+// onSaveTypeCheckNote is attached to evaluations for servers whose type errors
+// come only from a check of the saved files (rust-analyzer's cargo check). A
+// simulated edit is never saved, so a clean result does not mean it compiles.
+const onSaveTypeCheckNote = "Types were not checked: this language server reports type errors only from a check of the saved files (rust-analyzer: cargo check), which cannot see a simulated edit. A clean result here does not mean the edit compiles; run run_build after applying it."
 
 // pushBaseline waits for the push stream to settle and returns the cached
 // diagnostics for fileURI, the baseline for servers that are not pulled.
@@ -393,6 +403,7 @@ func evalConfidence(scope string, timedOut bool, netDelta int, activeProgress bo
 // SimulateChain applies a sequence of edits and evaluates after each one.
 func (m *SessionManager) SimulateChain(ctx context.Context, sessionID string, edits []ChainEdit, timeoutMs int) (*ChainResult, error) {
 	var steps []ChainStepResult
+	var note string
 
 	for i, edit := range edits {
 		// Apply edit.
@@ -406,6 +417,7 @@ func (m *SessionManager) SimulateChain(ctx context.Context, sessionID string, ed
 			return nil, fmt.Errorf("evaluating at step %d: %w", i+1, err)
 		}
 
+		note = evalResult.Note
 		// Record step result.
 		steps = append(steps, ChainStepResult{
 			Step:             i + 1,
@@ -434,6 +446,7 @@ func (m *SessionManager) SimulateChain(ctx context.Context, sessionID string, ed
 		Steps:                  steps,
 		SafeToApplyThroughStep: safeStep,
 		CumulativeDelta:        cumulativeDelta,
+		Note:                   note,
 	}, nil
 }
 

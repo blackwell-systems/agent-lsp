@@ -359,6 +359,8 @@ func HandleSimulateEditAtomic(ctx context.Context, mgr *session.SessionManager, 
 		simHint = fmt.Sprintf("Edit introduces %d error(s). Review and fix before applying.", len(evalResult.ErrorsIntroduced))
 	} else if evalResult.NetDelta > 0 {
 		simHint = "Edit introduces warnings. Review before applying."
+	} else if evalResult.Note != "" {
+		simHint = "No errors in what the server checks, but types were not checked (see note). Run run_build after applying."
 	}
 	encoded, _ := EncodeResult(ctx, evalResult)
 	return appendHint(encoded, simHint), nil

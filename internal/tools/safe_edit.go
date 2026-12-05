@@ -127,6 +127,9 @@ func HandleSafeApplyEdit(ctx context.Context, client *lsp.LSPClient, sessionMgr 
 	previewJSON["applied"] = true
 	encoded, _ := EncodeResult(ctx, previewJSON)
 	hint := "Edit applied successfully (net_delta == 0)."
+	if evalResult.Note != "" {
+		hint += " " + evalResult.Note
+	}
 	if note := lineBreakNote(oldText, newText); note != "" {
 		hint += " " + note
 	}

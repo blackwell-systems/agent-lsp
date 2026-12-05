@@ -62,6 +62,9 @@ type EvaluationResult struct {
 	Confidence       Confidence        `json:"confidence"`
 	Timeout          bool              `json:"timeout"`
 	DurationMs       int64             `json:"duration_ms"`
+	// Note explains what the evaluation could not check, for servers whose
+	// type errors come only from a check of the saved files. Empty otherwise.
+	Note string `json:"note,omitempty"`
 }
 
 // DiagnosticEntry is a single diagnostic in an evaluation result.
@@ -100,6 +103,7 @@ type ChainResult struct {
 	Steps                  []ChainStepResult `json:"steps"`
 	SafeToApplyThroughStep int               `json:"safe_to_apply_through_step"`
 	CumulativeDelta        int               `json:"cumulative_delta"`
+	Note                   string            `json:"note,omitempty"`
 }
 
 // CommitResult is the response from commit_session.

@@ -191,3 +191,48 @@ func TestRunHTTP_AuthWiring(t *testing.T) {
 		t.Error("RunHTTP did not shut down within 5s")
 	}
 }
+
+// A client connection that never sends a request must not hold up shutdown.
+// http.Server.Shutdown waits for such connections until they are five seconds
+// old; HTTP clients open them ahead of need, which made TestRunHTTP_AuthWiring
+// fail intermittently with a five-second shutdown.
+func TestRunHTTP_UnusedConnectionDoesNotDelayShutdown(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	ln.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	errCh := make(chan error, 1)
+	server := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0"}, nil)
+	go func() { errCh <- RunHTTP(ctx, server, fmt.Sprintf("127.0.0.1:%d", port), "tok") }()
+
+	var conn net.Conn
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if conn, err = net.Dial("tcp", "127.0.0.1:"+strconv.Itoa(port)); err == nil {
+			break
+		}
+	}
+	if conn == nil {
+		t.Fatalf("server did not start: %v", err)
+	}
+	defer conn.Close()
+	time.Sleep(100 * time.Millisecond) // let the server register the connection
+
+	start := time.Now()
+	cancel()
+	select {
+	case err := <-errCh:
+		if err != nil {
+			t.Errorf("RunHTTP returned %v, want a clean shutdown", err)
+		}
+		if d := time.Since(start); d > 2*time.Second {
+			t.Errorf("shutdown took %s with an unused connection open", d.Round(time.Millisecond))
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("RunHTTP did not shut down")
+	}
+}

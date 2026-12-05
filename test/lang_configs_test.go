@@ -109,7 +109,7 @@ func buildLanguageConfigs(fixtureBase string) []langConfig {
 			fixture:            filepath.Join(fixtureBase, "rust"),
 			file:               filepath.Join(fixtureBase, "rust", "src", "main.rs"),
 			hoverLine:          2,
-			hoverColumn:        8,
+			hoverColumn:        12, // the struct name: hover on the `struct` keyword needs std's keyword docs, which some rust-analyzer setups do not load
 			definitionLine:     23,
 			definitionColumn:   4,
 			callSiteLine:       30,

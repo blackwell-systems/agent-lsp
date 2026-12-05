@@ -614,6 +614,22 @@ func RunHTTP(ctx context.Context, server *mcp.Server, addr string, token string)
 		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
+	// Track connections that have not sent a request yet. http.Server.Shutdown
+	// waits for those until they are five seconds old, and clients open them
+	// ahead of need (HTTP clients pre-dial, health checkers connect), so one
+	// unused connection made every shutdown take the full timeout and return
+	// an error. Nothing is in flight on them, so shutdown closes them.
+	var freshMu sync.Mutex
+	fresh := make(map[net.Conn]struct{})
+	httpServer.ConnState = func(c net.Conn, state http.ConnState) {
+		freshMu.Lock()
+		defer freshMu.Unlock()
+		if state == http.StateNew {
+			fresh[c] = struct{}{}
+		} else {
+			delete(fresh, c)
+		}
+	}
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return fmt.Errorf("http listen %s: %w", addr, err)
@@ -625,7 +641,14 @@ func RunHTTP(ctx context.Context, server *mcp.Server, addr string, token string)
 	case <-ctx.Done():
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), gracefulShutdownTimeout)
 		defer cancel()
-		return httpServer.Shutdown(shutdownCtx)
+		done := make(chan error, 1)
+		go func() { done <- httpServer.Shutdown(shutdownCtx) }()
+		freshMu.Lock()
+		for c := range fresh {
+			_ = c.Close()
+		}
+		freshMu.Unlock()
+		return <-done
 	case err := <-errCh:
 		return err
 	}

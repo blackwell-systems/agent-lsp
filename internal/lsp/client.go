@@ -1048,8 +1048,49 @@ func (c *LSPClient) SendRequest(ctx context.Context, method string, params any) 
 	return c.sendRequest(ctx, method, params)
 }
 
-// sendRequest sends a JSON-RPC request and waits for the response.
+// isRetriggerable reports whether err is a server answer that the LSP spec
+// says the client should simply send again: ContentModified (-32801), which
+// servers return while the document or project is still changing under the
+// request (rust-analyzer answers hover this way while it loads the project),
+// and ServerCancelled (-32802).
+func isRetriggerable(err error) bool {
+	var rpcErr *RPCError
+	return errors.As(err, &rpcErr) && (rpcErr.Code == -32801 || rpcErr.Code == -32802)
+}
+
+// retriggerDelays is how long sendRequest waits before each retry of a
+// retriggerable answer: about six seconds in all.
+var retriggerDelays = []time.Duration{
+	200 * time.Millisecond, 400 * time.Millisecond, 800 * time.Millisecond,
+	1600 * time.Millisecond, 3200 * time.Millisecond,
+}
+
+// sendRequest sends a JSON-RPC request and waits for the response. A
+// retriggerable answer (see isRetriggerable) is retried with backoff, so a
+// query that arrives while the server is still loading is answered instead of
+// failing or coming back empty. workspace/executeCommand is never retried,
+// since a command may have side effects.
 func (c *LSPClient) sendRequest(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	result, err := c.sendRequestOnce(ctx, method, params)
+	if method == "workspace/executeCommand" {
+		return result, err
+	}
+	for _, delay := range retriggerDelays {
+		if !isRetriggerable(err) {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return nil, err
+		case <-time.After(delay):
+		}
+		result, err = c.sendRequestOnce(ctx, method, params)
+	}
+	return result, err
+}
+
+// sendRequestOnce sends a JSON-RPC request once and waits for the response.
+func (c *LSPClient) sendRequestOnce(ctx context.Context, method string, params any) (json.RawMessage, error) {
 	id := int(c.nextID.Add(1))
 
 	p, err := json.Marshal(params)
