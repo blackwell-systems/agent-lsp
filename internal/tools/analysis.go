@@ -156,6 +156,10 @@ func HandleGetDiagnostics(ctx context.Context, client *lsp.LSPClient, args map[s
 	return appendHint(encoded, hint), nil
 }
 
+// noDocumentsHint answers a get_diagnostics call that had no documents to
+// check.
+const noDocumentsHint = "No documents are open on this language server, so nothing was checked. Pass file_path, or open the files first with open_document."
+
 // diagnosticsHint builds the next-step hint for a get_diagnostics result.
 //
 // An empty result is ambiguous: the server may have analyzed the document and
@@ -186,9 +190,13 @@ func diagnosticsHint(hasErrors bool, deadURIs []string, liveCount int, pullDead,
 		sort.Strings(sorted)
 		return fixesHint + " No diagnostics received for: " + strings.Join(sorted, ", ") + " — those files are not confirmed clean."
 	}
+	if len(deadURIs) == 0 && liveCount == 0 {
+		// No document was queried at all (none open on this server): nothing
+		// was checked, so this must not read as an all-clear (#90).
+		return noDocumentsHint
+	}
 	if len(deadURIs) == 0 {
-		// Every queried document is verified by a push or a successful pull
-		// (or nothing was queried).
+		// Every queried document is verified by a push or a successful pull.
 		return safeHint
 	}
 	sorted := append([]string(nil), deadURIs...)

@@ -81,9 +81,14 @@ func TestDiagnosticsHint_MixedLiveAndDead(t *testing.T) {
 
 // TestDiagnosticsHint_NoQueriedDocuments verifies the empty-query case preserves
 // the historical hint (no file_path and no open documents). (issue #44)
+// A query that checked no document must not read as an all-clear (#90): in
+// multi-server mode, get_diagnostics without file_path reached a server with
+// nothing open and answered "No errors. Safe to proceed." while the file had
+// errors on another server.
 func TestDiagnosticsHint_NoQueriedDocuments(t *testing.T) {
-	if hint := diagnosticsHint(false, nil, 0, nil, nil); hint != "No errors. Safe to proceed." {
-		t.Errorf("expected safe hint for empty query, got: %s", hint)
+	hint := diagnosticsHint(false, nil, 0, nil, nil)
+	if hint != noDocumentsHint || strings.Contains(hint, "Safe to proceed") {
+		t.Errorf("an empty query must say nothing was checked, got: %s", hint)
 	}
 }
 

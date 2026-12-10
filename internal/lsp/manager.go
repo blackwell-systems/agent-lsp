@@ -288,6 +288,16 @@ func (m *ServerManager) startOrConnectDaemon(ctx context.Context, rootDir, langu
 
 	// Check for existing running daemon.
 	info, err := FindRunningDaemon(rootDir, languageID)
+	if err == nil && info != nil && info.Protocol != BrokerProtocol {
+		// Started by an older agent-lsp: it lacks what this version relies on
+		// (protocol 2 relays pushed diagnostics), so replace it.
+		logging.Log(logging.LevelInfo, fmt.Sprintf("daemon: replacing %s daemon (PID %d) that speaks broker protocol %d, want %d", languageID, info.PID, info.Protocol, BrokerProtocol))
+		if err := StopDaemon(rootDir, languageID); err != nil {
+			logging.Log(logging.LevelWarning, fmt.Sprintf("daemon: stopping outdated daemon: %v", err))
+		}
+		waitForDaemonGone(rootDir, languageID, 5*time.Second)
+		info, err = nil, nil
+	}
 	if err == nil && info != nil {
 		logging.Log(logging.LevelDebug, fmt.Sprintf("daemon: connecting to existing %s daemon (PID %d, ready=%v)", languageID, info.PID, info.Ready))
 		client, err := NewDaemonClient(info)
@@ -330,6 +340,16 @@ func (m *ServerManager) startOrConnectDaemon(ctx context.Context, rootDir, langu
 }
 
 // spawnDaemonProcess launches the daemon-broker as a detached subprocess.
+// waitForDaemonGone waits until no daemon is registered for rootDir and
+// languageID, or timeout passes.
+func waitForDaemonGone(rootDir, languageID string, timeout time.Duration) {
+	for deadline := time.Now().Add(timeout); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		if info, _ := FindRunningDaemon(rootDir, languageID); info == nil {
+			return
+		}
+	}
+}
+
 func spawnDaemonProcess(rootDir, languageID string, command []string, settings map[string]any, initOptions any) error {
 	// Find our own binary path.
 	self, err := os.Executable()

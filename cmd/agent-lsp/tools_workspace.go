@@ -313,6 +313,14 @@ func registerWorkspaceTools(d toolDeps) {
 			OpenWorldHint:   boolPtr(false),
 		},
 	}, func(ctx context.Context, req *mcp.CallToolRequest, args GetDiagnosticsArgs) (*mcp.CallToolResult, any, error) {
+		if args.FilePath == "" {
+			// All open documents: ask every server that has documents open,
+			// not only the default one, which may have none (#90).
+			r, err := diagnosticsForAllOpenDocuments(ctx, workspaceQueryClients(d.cs, d.resolver), toolArgsToMap(args))
+			if r != nil {
+				return makeCallToolResult(*r), nil, err
+			}
+		}
 		r, err := tools.HandleGetDiagnostics(ctx, d.clientForFileWithAutoInit(args.FilePath), toolArgsToMap(args))
 		return makeCallToolResult(r), nil, err
 	})
@@ -540,4 +548,40 @@ func registerWorkspaceTools(d toolDeps) {
 		r, err := tools.HandleImportCache(ctx, d.cs.get(), toolArgsToMap(args))
 		return makeCallToolResult(r), nil, err
 	})
+}
+
+// diagnosticsForAllOpenDocuments runs get_diagnostics without a file on every
+// client that has documents open. With one such client the result is that
+// client's, unchanged; with several, each client's result follows a line
+// naming its server. It returns nil when no client has documents open, so the
+// caller answers from the default client (which says nothing was checked).
+func diagnosticsForAllOpenDocuments(ctx context.Context, clients []*lsp.LSPClient, args map[string]any) (*types.ToolResult, error) {
+	var withDocs []*lsp.LSPClient
+	for _, c := range clients {
+		if c != nil && c.IsInitialized() && len(c.GetOpenDocuments()) > 0 {
+			withDocs = append(withDocs, c)
+		}
+	}
+	switch len(withDocs) {
+	case 0:
+		return nil, nil
+	case 1:
+		r, err := tools.HandleGetDiagnostics(ctx, withDocs[0], args)
+		return &r, err
+	}
+	var combined types.ToolResult
+	for _, c := range withDocs {
+		r, err := tools.HandleGetDiagnostics(ctx, c, args)
+		if err != nil {
+			return nil, err
+		}
+		name, _ := c.GetServerInfo()
+		if name == "" {
+			name = c.ServerBinary()
+		}
+		combined.Content = append(combined.Content, types.ContentItem{Type: "text", Text: "## Server: " + name})
+		combined.Content = append(combined.Content, r.Content...)
+		combined.IsError = combined.IsError || r.IsError
+	}
+	return &combined, nil
 }

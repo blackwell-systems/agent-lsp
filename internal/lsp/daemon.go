@@ -36,7 +36,16 @@ type DaemonInfo struct {
 	Ready        bool      `json:"ready"`
 	StartTime    time.Time `json:"start_time"`
 	LastActivity time.Time `json:"last_activity"`
+	// Protocol is the broker protocol the daemon speaks (BrokerProtocol when
+	// it was started). A daemon started by an older agent-lsp has 0.
+	Protocol int `json:"protocol,omitempty"`
 }
+
+// BrokerProtocol is bumped whenever what a broker does for its clients
+// changes, so a client never connects to a running broker that lacks it.
+// 2: the broker relays the server's publishDiagnostics to its clients, and
+// answers agentLsp/serverCapabilities with the server's capabilities.
+const BrokerProtocol = 2
 
 // daemonLanguages is the allowlist of languages that benefit from daemon mode.
 // These servers need sustained indexing time before references work.

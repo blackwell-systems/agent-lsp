@@ -280,6 +280,12 @@ type LSPClient struct {
 	watcherStop   chan struct{}
 	watcher       *fsnotify.Watcher               // C1: held so addWatcherRoot can Add() new dirs
 	fileChangeCbs []func([]types.FileChangeEvent) // proactive notification callbacks
+
+	// diagnosticsRelay, when set, receives every textDocument/publishDiagnostics
+	// notification's raw params as they arrive. The daemon broker uses it to
+	// pass pushed diagnostics on to the agent-lsp processes connected to it.
+	// Atomic, so it can be set while the read loop is already running.
+	diagnosticsRelay atomic.Pointer[func(params json.RawMessage)]
 }
 
 // NewLSPClient creates a new, unstarted LSP client.
@@ -371,8 +377,29 @@ func NewDaemonClient(info *DaemonInfo) (*LSPClient, error) {
 	// Start reading responses from the socket.
 	go c.readLoop(c.frameReader)
 
+	// Use the server's real capabilities, which the broker reports. The list
+	// above is a fallback: it leaves out diagnosticProvider, so with it a
+	// server that serves diagnostics only by pull (typescript-go, #88) was
+	// never asked for them.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if raw, err := c.sendRequest(ctx, brokerCapabilitiesMethod, nil); err == nil {
+		var caps map[string]any
+		if json.Unmarshal(raw, &caps) == nil && len(caps) > 0 {
+			c.capsMu.Lock()
+			c.capabilities = caps
+			c.capsMu.Unlock()
+		}
+	} else {
+		logging.Log(logging.LevelDebug, fmt.Sprintf("daemon: server capabilities unavailable, assuming all: %v", err))
+	}
+
 	return c, nil
 }
+
+// brokerCapabilitiesMethod is answered by the daemon broker itself with the
+// language server's capabilities; it is never forwarded to the server.
+const brokerCapabilitiesMethod = "agentLsp/serverCapabilities"
 
 // NewPassiveClient creates an LSPClient connected to an already-running
 // language server via TCP. Unlike NewLSPClient, it does not spawn a subprocess.
@@ -645,6 +672,9 @@ func (c *LSPClient) dispatch(raw []byte) {
 	switch msg.Method {
 	case "textDocument/publishDiagnostics":
 		c.handlePublishDiagnostics(msg.Params)
+		if relay := c.diagnosticsRelay.Load(); relay != nil {
+			(*relay)(msg.Params)
+		}
 	case "$/progress":
 		c.handleProgress(msg.Params)
 	case "window/workDoneProgress/create":
@@ -1299,6 +1329,12 @@ func (discardWriteCloser) Close() error { return nil }
 func (c *LSPClient) isJDTLS() bool {
 	base := filepath.Base(c.serverPath)
 	return strings.Contains(strings.ToLower(base), "jdtls")
+}
+
+// SetDiagnosticsRelay registers fn to receive the raw params of every
+// textDocument/publishDiagnostics notification.
+func (c *LSPClient) SetDiagnosticsRelay(fn func(params json.RawMessage)) {
+	c.diagnosticsRelay.Store(&fn)
 }
 
 // isRustAnalyzer reports whether the server is rust-analyzer, by binary name

@@ -111,6 +111,11 @@ jobs:
       - name: Run core language tests
         run: GOWORK=off go test -v -run "TestMultiLanguage/^(Go|TypeScript|Python|Python-ty|Rust|Kotlin)$" ./test/ -timeout 30m
 
+      # The path agents take for Python: start_lsp with language_id runs the
+      # server in a daemon broker (#88, #90).
+      - name: Run daemon-path diagnostics test
+        run: GOWORK=off go test -v -run "TestDaemonPathDiagnostics" ./test/ -timeout 10m
+
   # Java (jdtls) — isolated job to avoid memory contention with other language servers.
   # jdtls cold-start requires sole access to runner memory; SIGTERM under multi-server
   # load indicates OOM kill. continue-on-error since jdtls download is external.

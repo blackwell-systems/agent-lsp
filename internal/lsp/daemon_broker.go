@@ -130,13 +130,36 @@ func RunBroker(cfg BrokerConfig) error {
 		Ready:        false,
 		StartTime:    time.Now(),
 		LastActivity: time.Now(),
+		Protocol:     BrokerProtocol,
 	}
 	var infoMu sync.Mutex // protects writes to info fields
+
+	// Track active connections. Declared before the server starts, because
+	// the server can publish diagnostics as soon as it is initialized.
+	var (
+		connMu      sync.Mutex
+		connections = make(map[*brokerConn]struct{})
+		connCount   atomic.Int32
+		lastDisconn = time.Now()
+	)
 
 	// Start language server.
 	logging.Log(logging.LevelInfo, fmt.Sprintf("daemon: NewLSPClient cmd=%v", cfg.Command))
 	client := NewLSPClient(cfg.Command[0], cfg.Command[1:])
 	client.SetServerSettings(cfg.Settings, cfg.InitOptions)
+	// Pass the server's pushed diagnostics on to every connected client,
+	// unchanged (the version they carry is what clients check freshness by).
+	client.SetDiagnosticsRelay(func(params json.RawMessage) {
+		msg, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": params})
+		if err != nil {
+			return
+		}
+		connMu.Lock()
+		defer connMu.Unlock()
+		for bc := range connections {
+			bc.relay(msg)
+		}
+	})
 	ctx := context.Background()
 	logging.Log(logging.LevelInfo, fmt.Sprintf("daemon: calling client.Initialize rootDir=%q", cfg.RootDir))
 	if err := client.Initialize(ctx, cfg.RootDir); err != nil {
@@ -190,14 +213,6 @@ func RunBroker(cfg BrokerConfig) error {
 		logging.Log(logging.LevelDebug, "daemon: workspace indexed, marked ready")
 	}()
 
-	// Track active connections.
-	var (
-		connMu      sync.Mutex
-		connections = make(map[net.Conn]struct{})
-		connCount   atomic.Int32
-		lastDisconn = time.Now()
-	)
-
 	// Accept connections in a goroutine.
 	newConns := make(chan net.Conn, 8)
 	go func() {
@@ -228,8 +243,9 @@ func RunBroker(cfg BrokerConfig) error {
 	for {
 		select {
 		case conn := <-newConns:
+			bc := newBrokerConn(conn)
 			connMu.Lock()
-			connections[conn] = struct{}{}
+			connections[bc] = struct{}{}
 			connCount.Add(1)
 			connMu.Unlock()
 
@@ -238,7 +254,7 @@ func RunBroker(cfg BrokerConfig) error {
 			_ = WriteDaemonInfo(info)
 			infoMu.Unlock()
 
-			go func(c net.Conn) {
+			go func(c *brokerConn) {
 				defer func() {
 					if r := recover(); r != nil {
 						logging.Log(logging.LevelWarning, fmt.Sprintf("daemon: panic in broker connection handler: %v", r))
@@ -250,7 +266,7 @@ func RunBroker(cfg BrokerConfig) error {
 				connCount.Add(-1)
 				lastDisconn = time.Now()
 				connMu.Unlock()
-			}(conn)
+			}(bc)
 
 		case <-inactivityTicker.C:
 			connMu.Lock()
@@ -268,7 +284,7 @@ func RunBroker(cfg BrokerConfig) error {
 			_ = client.Shutdown(ctx)
 			connMu.Lock()
 			for c := range connections {
-				c.Close()
+				c.close()
 			}
 			connMu.Unlock()
 			cleanup(dir)
@@ -281,10 +297,10 @@ func RunBroker(cfg BrokerConfig) error {
 // language server. The connection uses Content-Length framing (same as LSP stdio).
 // ctx is the broker's lifecycle context; forwarded requests are cancelled when
 // the broker shuts down.
-func handleBrokerConnection(ctx context.Context, conn net.Conn, client *LSPClient) {
-	defer conn.Close()
+func handleBrokerConnection(ctx context.Context, bc *brokerConn, client *LSPClient) {
+	defer bc.close()
 
-	reader := bufio.NewReader(conn)
+	reader := bufio.NewReader(bc.conn)
 
 	for {
 		// Read a Content-Length framed message from the client.
@@ -303,6 +319,16 @@ func handleBrokerConnection(ctx context.Context, conn net.Conn, client *LSPClien
 			continue
 		}
 
+		if envelope.ID != nil && envelope.Method == brokerCapabilitiesMethod {
+			// Answered by the broker: the server's capabilities, so the
+			// client knows which requests it serves (pull diagnostics among
+			// them) instead of assuming everything.
+			response, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": envelope.ID, "result": client.GetCapabilities()})
+			if !bc.send(response) {
+				return
+			}
+			continue
+		}
 		if envelope.ID != nil {
 			// It's a request: forward to LSP server and send response back.
 			var params any
@@ -331,8 +357,8 @@ func handleBrokerConnection(ctx context.Context, conn net.Conn, client *LSPClien
 					"result":  result,
 				})
 			}
-			if err := writeFramedMessage(conn, response); err != nil {
-				logging.Log(logging.LevelDebug, fmt.Sprintf("broker: failed to write response: %v", err))
+			if !bc.send(response) {
+				logging.Log(logging.LevelDebug, "broker: connection closed before the response was written")
 				return
 			}
 		} else {
@@ -340,6 +366,74 @@ func handleBrokerConnection(ctx context.Context, conn net.Conn, client *LSPClien
 			logging.Log(logging.LevelDebug, fmt.Sprintf("broker: forwarding notification %s", envelope.Method))
 			_ = client.sendNotification(envelope.Method, envelope.Params)
 		}
+	}
+}
+
+// brokerConn is one client connection. Every write goes through its queue and
+// a single writer goroutine, so request responses and relayed notifications
+// never interleave on the socket, and a client that stops reading never
+// blocks the broker: relay drops the connection instead of waiting.
+type brokerConn struct {
+	conn net.Conn
+	out  chan []byte
+	done chan struct{}
+	once sync.Once
+}
+
+// brokerQueueSize bounds the messages queued for one client before relay
+// gives up on it.
+const brokerQueueSize = 256
+
+func newBrokerConn(conn net.Conn) *brokerConn {
+	bc := &brokerConn{conn: conn, out: make(chan []byte, brokerQueueSize), done: make(chan struct{})}
+	go bc.writeLoop()
+	return bc
+}
+
+func (bc *brokerConn) writeLoop() {
+	for {
+		select {
+		case msg := <-bc.out:
+			_ = bc.conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+			if err := writeFramedMessage(bc.conn, msg); err != nil {
+				logging.Log(logging.LevelDebug, fmt.Sprintf("broker: write failed, closing connection: %v", err))
+				bc.close()
+				return
+			}
+		case <-bc.done:
+			return
+		}
+	}
+}
+
+func (bc *brokerConn) close() {
+	bc.once.Do(func() {
+		close(bc.done)
+		_ = bc.conn.Close()
+	})
+}
+
+// send queues a response, waiting for room. It reports false when the
+// connection has closed.
+func (bc *brokerConn) send(msg []byte) bool {
+	select {
+	case bc.out <- msg:
+		return true
+	case <-bc.done:
+		return false
+	}
+}
+
+// relay queues a notification without waiting. A client whose queue is full
+// has stopped reading; it is disconnected rather than left with diagnostics
+// that silently stopped updating.
+func (bc *brokerConn) relay(msg []byte) {
+	select {
+	case bc.out <- msg:
+	case <-bc.done:
+	default:
+		logging.Log(logging.LevelWarning, "broker: client is not reading; closing its connection")
+		bc.close()
 	}
 }
 
