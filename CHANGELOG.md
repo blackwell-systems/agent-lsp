@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, Semantic Versioning.
 
-## [Unreleased]
+## [0.26.2] - 2026-12-10
 
 ### Fixed
 - **A rust-analyzer that rustup could not run gave a wall of repeated output and no fix** ([#91](https://github.com/blackwell-systems/agent-lsp/issues/91)): when the `rust-analyzer` on `PATH` is rustup's proxy and the component is not installed for the active toolchain, rustup falls back to the proxy itself until it stops with "infinite recursion detected". `doctor` and `start_lsp` now show each line of a server's error output once and, for this case, say what to run: `rustup component add rust-analyzer`. Reported by [@Tsafaras](https://github.com/Tsafaras).
