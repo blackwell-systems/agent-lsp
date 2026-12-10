@@ -156,6 +156,9 @@ func main() {
 		sig := <-sigCh
 		logging.Log(logging.LevelInfo, fmt.Sprintf("received signal %s, shutting down", sig))
 		cancel()
+		// os.Exit below does not wait for in-flight tool calls; stop the
+		// build and test commands they started, with their children.
+		tools.KillRunningCommands()
 
 		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), gracefulShutdownTimeout)
 		defer shutdownCancel()
@@ -167,6 +170,8 @@ func main() {
 
 	// Run the MCP server with panic recovery.
 	err = runWithRecovery(ctx, resolver, registry, serverPath, serverArgs, parsed.HTTPMode, parsed.HTTPPort, parsed.HTTPToken, parsed.HTTPListenAddr, parsed.HTTPNoAuth, parsed.AuditLogPath)
+
+	tools.KillRunningCommands()
 
 	// Always shut down LSP clients on exit, regardless of how we got here.
 	// This prevents orphaned gopls/pyright processes when the MCP transport

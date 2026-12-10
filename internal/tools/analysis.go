@@ -739,7 +739,7 @@ func HandleGetWorkspaceSymbolsMulti(ctx context.Context, clients []*lsp.LSPClien
 		}
 	}
 	if !hasInitialized {
-		return types.ErrorResult("LSP client not initialized; call start_lsp first"), nil
+		return types.ErrorResult(notInitializedMessage(clients...)), nil
 	}
 
 	query, _ := args["query"].(string)
@@ -896,9 +896,16 @@ func HandleGetWorkspaceSymbolsMulti(ctx context.Context, clients []*lsp.LSPClien
 
 	// The denominator counts only the clients that actually ran the query:
 	// nil and uninitialized members are skipped and must not inflate the
-	// server total. (CodeRabbit #59 re-review thread — same helper supplies
-	// the all-failed check below)
-	queriedServers := countInitialized(clients)
+	// server total. (CodeRabbit #59 re-review thread) It counts the outcomes,
+	// not the clients initialized now: a server that died during the query
+	// is no longer initialized, so counting afterwards made its failure
+	// vanish and an empty success came back instead of the error.
+	queriedServers := 0
+	for _, out := range outcomes {
+		if out != nil {
+			queriedServers++
+		}
+	}
 	if len(merged) == 0 && errored+timedOut == queriedServers && queriedServers > 0 {
 		if firstErr != nil {
 			return types.ErrorResult(fmt.Sprintf("find_symbol: %s", firstErr)), nil

@@ -200,7 +200,7 @@ For example, rust-analyzer's `cargo check` and build scripts through a wrapper, 
 
 ### Re-rooting
 
-Calling `start_lsp` for a new workspace root shuts down the servers it replaces, so earlier roots do not keep their language servers (and their memory) running.
+Calling `start_lsp` for a new workspace root shuts down the servers it replaces, so earlier roots do not keep their language servers (and their memory) running. Calling it again for the root a server already runs at keeps that server; use `restart_lsp_server` to restart it.
 
 ## HTTP Mode (Remote / Docker)
 
@@ -227,6 +227,8 @@ Then configure your MCP client to connect via HTTP:
   }
 }
 ```
+
+All HTTP sessions share one set of language servers. Each session has its own skill phase enforcement and receives its own log notifications, but a `start_lsp` for a different root from any session re-roots the servers for every session. Run one agent-lsp per workspace when clients work in different projects.
 
 See [Docker documentation](https://github.com/blackwell-systems/agent-lsp/blob/main/DOCKER.md) for containerized deployments.
 

@@ -28,7 +28,7 @@ func TestSubscribeToFileChanges_AddsCallback(t *testing.T) {
 	c.watcherMu.Lock()
 	cb := c.fileChangeCbs[0]
 	c.watcherMu.Unlock()
-	cb(nil)
+	cb.cb(nil)
 	if !called {
 		t.Error("expected callback to be invoked")
 	}

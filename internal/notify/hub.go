@@ -28,7 +28,7 @@ type Hub struct {
 	mu        sync.RWMutex
 	sender    NotificationSender
 	stopFuncs []func()
-	wired     map[any]bool
+	wiring    map[any][]func()
 	closed    atomic.Bool
 }
 
@@ -46,20 +46,48 @@ func (h *Hub) SetSender(s NotificationSender) {
 	h.mu.Unlock()
 }
 
-// MarkWired records that the channels for key (an LSP client) have been
-// subscribed. It returns true the first time for a key and false after, so
-// callers subscribe each client once.
-func (h *Hub) MarkWired(key any) bool {
+// Rewire records stops as the channels subscribed for key (an LSP client),
+// first stopping the ones recorded for it before. Wiring the same client
+// again (each session initialization and each start_lsp does) then replaces
+// its subscriptions instead of adding a second set, which sent every
+// notification twice. One-shot channels such as workspace readiness start
+// over, which a client re-initialized at a new root needs.
+func (h *Hub) Rewire(key any, stops []func()) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.wired[key] {
-		return false
+	old := h.wiring[key]
+	if h.wiring == nil {
+		h.wiring = make(map[any][]func())
 	}
-	if h.wired == nil {
-		h.wired = make(map[any]bool)
+	h.wiring[key] = stops
+	h.mu.Unlock()
+	for _, fn := range old {
+		fn()
 	}
-	h.wired[key] = true
-	return true
+}
+
+// UnwireExcept stops the channels of every wired key not in keep. A client
+// that start_lsp replaced is shut down, and its health channel would
+// otherwise report the shutdown as a crash.
+func (h *Hub) UnwireExcept(keep map[any]bool) {
+	h.mu.Lock()
+	var fns []func()
+	for key, stops := range h.wiring {
+		if !keep[key] {
+			fns = append(fns, stops...)
+			delete(h.wiring, key)
+		}
+	}
+	h.mu.Unlock()
+	for _, fn := range fns {
+		fn()
+	}
+}
+
+// Wired reports how many keys have channels subscribed.
+func (h *Hub) Wired() int {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return len(h.wiring)
 }
 
 // AddStopFunc registers a cleanup function that will be called on Close.
@@ -76,10 +104,14 @@ func (h *Hub) Close() {
 	if !h.closed.CompareAndSwap(false, true) {
 		return
 	}
-	h.mu.RLock()
+	h.mu.Lock()
 	fns := make([]func(), len(h.stopFuncs))
 	copy(fns, h.stopFuncs)
-	h.mu.RUnlock()
+	for _, stops := range h.wiring {
+		fns = append(fns, stops...)
+	}
+	h.wiring = nil
+	h.mu.Unlock()
 
 	for _, fn := range fns {
 		fn()

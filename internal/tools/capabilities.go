@@ -154,7 +154,8 @@ func HandleGetServerCapabilities(ctx context.Context, client *lsp.LSPClient, _ m
 // classification for one client. Extracted for the multi-server fan-out.
 func buildServerCapabilitiesResult(client *lsp.LSPClient) ServerCapabilitiesResult {
 	caps := client.GetCapabilities()
-	name, version := client.GetServerInfo()
+	_, version := client.GetServerInfo()
+	name := client.ServerName()
 
 	var supported []string
 	var unsupported []string
@@ -210,7 +211,7 @@ func HandleGetServerCapabilitiesMulti(ctx context.Context, clients []*lsp.LSPCli
 		}
 	}
 	if len(inited) == 0 {
-		return types.ErrorResult("LSP client not initialized; call start_lsp first"), nil
+		return types.ErrorResult(notInitializedMessage(clients...)), nil
 	}
 	var result types.ToolResult
 	if len(inited) == 1 {

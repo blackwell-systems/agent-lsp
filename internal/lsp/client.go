@@ -25,6 +25,7 @@ package lsp
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -143,6 +144,13 @@ type docMeta struct {
 	filePath   string
 	languageID string
 	version    int
+	// sentHash is the sha256 of the text last sent for the document, and
+	// fromDisk whether that text matched the file on disk when it was sent.
+	// A document whose text came from disk follows later changes to the
+	// file (resyncOpenDocsFromDisk); one holding in-memory text (a
+	// speculative session's edit) is left alone.
+	sentHash [32]byte
+	fromDisk bool
 }
 
 // LSPClient is the core LSP subprocess client. It spawns the LSP binary, handles
@@ -278,8 +286,8 @@ type LSPClient struct {
 	// of file changes automatically, keeping the LSP index fresh.
 	watcherMu     sync.Mutex // guards watcherStop, fileChangeCbs (C2: prevents data race)
 	watcherStop   chan struct{}
-	watcher       *fsnotify.Watcher               // C1: held so addWatcherRoot can Add() new dirs
-	fileChangeCbs []func([]types.FileChangeEvent) // proactive notification callbacks
+	watcher       *fsnotify.Watcher // C1: held so addWatcherRoot can Add() new dirs
+	fileChangeCbs []*fileChangeSub  // proactive notification callbacks
 
 	// diagnosticsRelay, when set, receives every textDocument/publishDiagnostics
 	// notification's raw params as they arrive. The daemon broker uses it to
@@ -662,6 +670,9 @@ func (c *LSPClient) readLoop(fr *FrameReader) {
 			if err != io.EOF {
 				logging.Log(logging.LevelDebug, "LSP read loop ended: "+err.Error())
 			}
+			if c.isDaemon || c.isPassive {
+				c.socketClosed(fr, err)
+			}
 			return
 		}
 		c.mu.Lock()
@@ -672,6 +683,34 @@ func (c *LSPClient) readLoop(fr *FrameReader) {
 		}
 		c.dispatch(raw)
 	}
+}
+
+// socketClosed handles the end of a daemon or passive client's connection. A
+// process client has an exit monitor for this; a socket client had nothing,
+// so a request pending when the broker died waited out its whole timeout
+// (30s, or 120s for references), the client stayed initialized, and later
+// calls failed with a raw broken pipe. The client is marked exited with a
+// reason that says to reconnect, and pending requests fail at once.
+func (c *LSPClient) socketClosed(fr *FrameReader, readErr error) {
+	c.mu.Lock()
+	if c.frameReader != fr {
+		c.mu.Unlock()
+		return
+	}
+	reason := "the connection to the language server closed"
+	if c.isDaemon {
+		reason = "the connection to the agent-lsp daemon closed (the daemon may have exited)"
+	}
+	if readErr != nil && readErr != io.EOF {
+		reason += ": " + readErr.Error()
+	}
+	exitErr := fmt.Errorf("%s; call start_lsp to reconnect", reason)
+	c.initialized = false
+	c.exited = true
+	c.exitErr = exitErr
+	c.stdin = nil
+	c.mu.Unlock()
+	c.rejectPending(exitErr)
 }
 
 // dispatch decodes and routes one incoming message.
@@ -1866,6 +1905,16 @@ func (c *LSPClient) RefCache() *SymbolRefCache {
 
 // Restart shuts down the current server and reinitializes it.
 func (c *LSPClient) Restart(ctx context.Context, rootDir string) (int, error) {
+	// A daemon or passive client has no process of its own to restart:
+	// Shutdown drops its connection and Initialize then failed with "exec: no
+	// command", leaving no server. ServerManager.RestartDaemon restarts a
+	// daemon's server; a passive server is restarted wherever it runs.
+	if c.isDaemon {
+		return 0, fmt.Errorf("this server runs in an agent-lsp daemon and cannot be restarted in place; call start_lsp with language_id to reconnect")
+	}
+	if c.isPassive {
+		return 0, fmt.Errorf("this server was connected with connect= and is not run by agent-lsp; restart it where it runs, then call start_lsp with connect again")
+	}
 	// Snapshot the documents open in the outgoing session so the fresh server
 	// can be brought back to the same state. Some servers (mql-lsp-server)
 	// drive their workspace symbol index from opened documents only — without
@@ -2060,8 +2109,11 @@ func (c *LSPClient) OpenDocument(ctx context.Context, uri, text, languageID stri
 
 	if alreadyOpen {
 		// Send didChange (full sync), increment version.
+		fromDisk := diskHasText(meta.filePath, text)
 		c.mu.Lock()
 		meta.version++
+		meta.sentHash = sha256.Sum256([]byte(text))
+		meta.fromDisk = fromDisk
 		c.openDocs[uri] = meta
 		c.mu.Unlock()
 		return c.sendNotification("textDocument/didChange", map[string]any{
@@ -2077,11 +2129,14 @@ func (c *LSPClient) OpenDocument(ctx context.Context, uri, text, languageID stri
 
 	filePath := uripkg.URIToPath(uri)
 	languageID = documentLanguageID(filePath, languageID)
+	fromDisk := diskHasText(filePath, text)
 	c.mu.Lock()
 	c.openDocs[uri] = docMeta{
 		filePath:   filePath,
 		languageID: languageID,
 		version:    1,
+		sentHash:   sha256.Sum256([]byte(text)),
+		fromDisk:   fromDisk,
 	}
 	c.mu.Unlock()
 
@@ -2093,6 +2148,68 @@ func (c *LSPClient) OpenDocument(ctx context.Context, uri, text, languageID stri
 			"text":       text,
 		},
 	})
+}
+
+// resolvedPath cleans path and resolves its symlinks when it can, so a file
+// named through /var and through /private/var (macOS) compares equal.
+func resolvedPath(path string) string {
+	if r, err := filepath.EvalSymlinks(path); err == nil {
+		return r
+	}
+	return filepath.Clean(path)
+}
+
+// diskHasText reports whether the file at path currently holds text.
+func diskHasText(path, text string) bool {
+	if path == "" {
+		return false
+	}
+	data, err := os.ReadFile(path)
+	return err == nil && string(data) == text
+}
+
+// resyncOpenDocsFromDisk sends the new disk content of open documents that
+// changed on disk. A server serves an open document from the text it was
+// sent, not from disk, and didChangeWatchedFiles does not change that: a
+// dependency renamed on disk while open left get_diagnostics on its callers
+// reporting no errors. Only documents whose last text came from disk follow
+// the file; a document holding in-memory text (a speculative session's edit)
+// keeps it.
+func (c *LSPClient) resyncOpenDocsFromDisk(changes []types.FileChangeEvent) {
+	changed := make(map[string]bool, len(changes))
+	for _, ch := range changes {
+		if ch.Type == 2 { // Changed
+			changed[resolvedPath(uripkg.URIToPath(ch.URI))] = true
+		}
+	}
+	if len(changed) == 0 {
+		return
+	}
+	type resync struct {
+		uri, languageID, text string
+	}
+	var todo []resync
+	c.mu.Lock()
+	metas := make(map[string]docMeta, len(c.openDocs))
+	for uri, meta := range c.openDocs {
+		metas[uri] = meta
+	}
+	c.mu.Unlock()
+	for uri, meta := range metas {
+		if !meta.fromDisk || !changed[resolvedPath(meta.filePath)] {
+			continue
+		}
+		data, err := os.ReadFile(meta.filePath)
+		if err != nil || sha256.Sum256(data) == meta.sentHash {
+			continue
+		}
+		todo = append(todo, resync{uri: uri, languageID: meta.languageID, text: string(data)})
+	}
+	for _, r := range todo {
+		if err := c.OpenDocument(context.Background(), r.uri, r.text, r.languageID); err != nil {
+			logging.Log(logging.LevelDebug, "auto-watcher: resync open document "+r.uri+": "+err.Error())
+		}
+	}
 }
 
 // CloseDocument sends textDocument/didClose and removes tracking.
@@ -2406,6 +2523,8 @@ func (c *LSPClient) ReopenDocument(ctx context.Context, uri string) error {
 	// Re-open.
 	c.mu.Lock()
 	meta.version++
+	meta.sentHash = sha256.Sum256(data)
+	meta.fromDisk = true
 	c.openDocs[uri] = meta
 	c.mu.Unlock()
 
@@ -3276,6 +3395,8 @@ func (c *LSPClient) applyEditsToFileExpecting(ctx context.Context, uri string, e
 	version := 1
 	if meta, ok := c.openDocs[uri]; ok {
 		meta.version++
+		meta.sentHash = sha256.Sum256([]byte(newContent))
+		meta.fromDisk = true
 		c.openDocs[uri] = meta
 		version = meta.version
 	}
@@ -3430,6 +3551,24 @@ func (c *LSPClient) ServerBinary() string {
 		return ""
 	}
 	return strings.TrimSuffix(filepath.Base(c.serverPath), ".exe")
+}
+
+// ServerName names the server for output: the name it reported in
+// serverInfo, else its executable, else (for a daemon client) the executable
+// the daemon runs. pyright and typescript-language-server report no
+// serverInfo, and a daemon client launched nothing itself, so without the
+// fallbacks they were listed with an empty name.
+func (c *LSPClient) ServerName() string {
+	if name, _ := c.GetServerInfo(); name != "" {
+		return name
+	}
+	if b := c.ServerBinary(); b != "" {
+		return b
+	}
+	if c.daemonInfo != nil && len(c.daemonInfo.Command) > 0 {
+		return strings.TrimSuffix(filepath.Base(c.daemonInfo.Command[0]), ".exe")
+	}
+	return ""
 }
 
 // GetServerInfo returns the server name and version from the initialize response.
@@ -3765,13 +3904,14 @@ func (c *LSPClient) startWatcher(rootDir string) {
 			if err := c.DidChangeWatchedFiles(changes); err != nil {
 				logging.Log(logging.LevelDebug, "auto-watcher: didChangeWatchedFiles error: "+err.Error())
 			}
+			c.resyncOpenDocsFromDisk(changes)
 			// Notify proactive file-change subscribers.
 			c.watcherMu.Lock()
-			cbs := make([]func([]types.FileChangeEvent), len(c.fileChangeCbs))
+			cbs := make([]*fileChangeSub, len(c.fileChangeCbs))
 			copy(cbs, c.fileChangeCbs)
 			c.watcherMu.Unlock()
-			for _, cb := range cbs {
-				cb(changes)
+			for _, sub := range cbs {
+				sub.cb(changes)
 			}
 			// Invalidate cached references for changed files.
 			if c.refCache != nil {

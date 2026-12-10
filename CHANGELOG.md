@@ -5,11 +5,21 @@ The format is based on Keep a Changelog, Semantic Versioning.
 
 ## [Unreleased]
 
-### Fixed
-- **HTTP mode: a tool call that ran longer than 60 seconds lost its result**: the HTTP server had a 60 second write deadline, and a tool call's response is written when the tool finishes. Slow builds, test runs and `start_lsp` with `ready_timeout_seconds` got a dropped connection while the tool kept running, so a rename could be applied with the client told it failed. The deadline is gone.
-- **HTTP mode: one client's skill phase enforcement applied to every client**: `activate_skill` set one phase tracker for the whole process, so another client's tool calls were checked, and in block mode refused, against a skill it never activated. Each session now has its own.
-- **HTTP mode: log notifications reached only the client that connected last**: each new session replaced the previous one as the only recipient. Logs now go to every session that asked for them, at the level it asked for.
-- **Notifications were sent several times over**: every session initialization and every `start_lsp` subscribed the current language server to the notification channels again, so diagnostic, health and readiness notifications were repeated once per subscription. Each server is now subscribed once.
+A hardening release. Four new end-to-end test suites drive the real binary through HTTP mode, daemon mode, multi-server mode and the language server lifecycle (start, crash, restart, re-root, external edits, shutdown), and now run in CI. The changes below come from what they exercised.
+
+### Changed
+- **`start_lsp` keeps a server that is already running at the requested root**, so calling it again (or from another HTTP session) no longer restarts the server under other work. In single-server mode a new root now re-roots the server in place. A root that does not exist is refused before any running server is stopped. `start_lsp` with `scope` still restarts, so the new scope takes effect.
+- **TypeScript and JavaScript diagnostics wait for the type check.** typescript-language-server publishes syntax results before type-check results; `get_diagnostics` now confirms the count with tsserver before treating diagnostics as settled, so a slow type check is reported rather than read as clean.
+- **Open documents follow changes made on disk by other tools.** When a file agent-lsp has open changes on disk, its new content is sent to the server, so diagnostics in files that depend on it update. Documents holding a speculative session's in-memory edit are left alone.
+- **HTTP mode supports long-running tool calls.** Results are delivered however long the tool runs (builds, test runs, `start_lsp` with `ready_timeout_seconds`).
+- **HTTP mode keeps sessions independent.** Each session has its own skill phase enforcement (`activate_skill`), and log notifications reach every session that asked for them.
+- **`restart_lsp_server` restarts daemon-backed servers** (Python, TypeScript, JavaScript started with `language_id`) by replacing their daemon.
+- **Daemon mode reports problems sooner and more clearly.** A daemon whose language server fails to start reports the server's error within about a second instead of waiting out the 30 second start timeout. A request in flight when a daemon stops fails at once, with a hint to call `start_lsp`. `daemon-status` no longer lists a daemon that has exited.
+- **Daemon mode closes a session's documents when it disconnects**, so the next session sees the files as they are on disk. A document another session already has open is updated rather than opened twice.
+- **Errors after a language server exits say that it exited, and why**, and `find_symbol` reports an error rather than an empty result when a server stops during the query. `start_lsp` immediately after a server exits starts a new one.
+- **Notifications are subscribed once per server.** Reconnecting sessions and repeated `start_lsp` calls no longer repeat diagnostic, health and readiness notifications, and a server that `start_lsp` replaced stops sending them.
+- **Server names everywhere.** `get_server_capabilities` and the per-server sections of `get_diagnostics` name every server, including those that send no `serverInfo` (pyright, typescript-language-server) and daemon-backed ones.
+- **Shutdown stops in-flight build and test commands**, including the processes they started, and closes HTTP connections accepted at the moment of shutdown.
 
 ## [0.26.2] - 2026-12-10
 

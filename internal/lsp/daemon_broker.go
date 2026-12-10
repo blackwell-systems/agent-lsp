@@ -239,6 +239,9 @@ func RunBroker(cfg BrokerConfig) error {
 	inactivityTicker := time.NewTicker(30 * time.Second)
 	defer inactivityTicker.Stop()
 
+	// Documents open on the server, counted across connections.
+	docs := newBrokerDocs()
+
 	// Main event loop.
 	for {
 		select {
@@ -260,7 +263,7 @@ func RunBroker(cfg BrokerConfig) error {
 						logging.Log(logging.LevelWarning, fmt.Sprintf("daemon: panic in broker connection handler: %v", r))
 					}
 				}()
-				handleBrokerConnection(ctx, c, client)
+				handleBrokerConnection(ctx, c, client, docs)
 				connMu.Lock()
 				delete(connections, c)
 				connCount.Add(-1)
@@ -297,8 +300,20 @@ func RunBroker(cfg BrokerConfig) error {
 // language server. The connection uses Content-Length framing (same as LSP stdio).
 // ctx is the broker's lifecycle context; forwarded requests are cancelled when
 // the broker shuts down.
-func handleBrokerConnection(ctx context.Context, bc *brokerConn, client *LSPClient) {
+func handleBrokerConnection(ctx context.Context, bc *brokerConn, client *LSPClient, docs *brokerDocs) {
 	defer bc.close()
+	// The documents this connection opened. When it goes away, those no
+	// other connection has open are closed on the server: left open, the
+	// server kept serving their old text, and the next agent-lsp to connect
+	// got answers that did not match the files on disk.
+	opened := map[string]int{}
+	defer func() {
+		for _, uri := range docs.release(opened) {
+			_ = client.sendNotification("textDocument/didClose", map[string]any{
+				"textDocument": map[string]any{"uri": uri},
+			})
+		}
+	}()
 
 	reader := bufio.NewReader(bc.conn)
 
@@ -363,6 +378,24 @@ func handleBrokerConnection(ctx context.Context, bc *brokerConn, client *LSPClie
 			}
 		} else {
 			// It's a notification: forward to LSP server.
+			switch envelope.Method {
+			case "textDocument/didOpen":
+				if docs.open(opened, documentURI(envelope.Params)) {
+					// Already open on the server for another connection.
+					// A second didOpen is refused (typescript-language-server
+					// throws "Can't open already open document") and its
+					// text dropped; send the text as a full change instead.
+					if change, ok := didOpenAsChange(envelope.Params); ok {
+						_ = client.sendNotification("textDocument/didChange", change)
+						continue
+					}
+				}
+			case "textDocument/didClose":
+				if !docs.close(opened, documentURI(envelope.Params)) {
+					// Another connection still has it open.
+					continue
+				}
+			}
 			logging.Log(logging.LevelDebug, fmt.Sprintf("broker: forwarding notification %s", envelope.Method))
 			_ = client.sendNotification(envelope.Method, envelope.Params)
 		}
@@ -502,4 +535,99 @@ func cleanup(dir string) {
 		return
 	}
 	os.RemoveAll(dir)
+}
+
+// brokerDocs counts, per document, how many open calls the broker's
+// connections hold, so a document is closed on the server only when no
+// connection has it open.
+type brokerDocs struct {
+	mu    sync.Mutex
+	count map[string]int
+}
+
+func newBrokerDocs() *brokerDocs {
+	return &brokerDocs{count: make(map[string]int)}
+}
+
+// open records a didOpen from the connection whose counts are opened, and
+// reports whether the document was already open on the server.
+func (d *brokerDocs) open(opened map[string]int, uri string) (alreadyOpen bool) {
+	if uri == "" {
+		return false
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	alreadyOpen = d.count[uri] > 0
+	opened[uri]++
+	d.count[uri]++
+	return alreadyOpen
+}
+
+// didOpenAsChange turns didOpen params into didChange params carrying the
+// whole text.
+func didOpenAsChange(params json.RawMessage) (map[string]any, bool) {
+	var p struct {
+		TextDocument struct {
+			URI     string `json:"uri"`
+			Version int    `json:"version"`
+			Text    string `json:"text"`
+		} `json:"textDocument"`
+	}
+	if json.Unmarshal(params, &p) != nil || p.TextDocument.URI == "" {
+		return nil, false
+	}
+	return map[string]any{
+		"textDocument":   map[string]any{"uri": p.TextDocument.URI, "version": p.TextDocument.Version},
+		"contentChanges": []map[string]any{{"text": p.TextDocument.Text}},
+	}, true
+}
+
+// close records a didClose and reports whether to forward it: only when no
+// connection holds the document open any more. A didClose for a document
+// this connection did not open is forwarded as before.
+func (d *brokerDocs) close(opened map[string]int, uri string) bool {
+	if uri == "" || opened[uri] == 0 {
+		return true
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	opened[uri]--
+	if opened[uri] == 0 {
+		delete(opened, uri)
+	}
+	d.count[uri]--
+	if d.count[uri] > 0 {
+		return false
+	}
+	delete(d.count, uri)
+	return true
+}
+
+// release drops a disconnected connection's documents and returns those no
+// connection holds open any more, to be closed on the server.
+func (d *brokerDocs) release(opened map[string]int) []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var closeNow []string
+	for uri, n := range opened {
+		d.count[uri] -= n
+		if d.count[uri] <= 0 {
+			delete(d.count, uri)
+			closeNow = append(closeNow, uri)
+		}
+	}
+	return closeNow
+}
+
+// documentURI returns params.textDocument.uri, or "".
+func documentURI(params json.RawMessage) string {
+	var p struct {
+		TextDocument struct {
+			URI string `json:"uri"`
+		} `json:"textDocument"`
+	}
+	if json.Unmarshal(params, &p) != nil {
+		return ""
+	}
+	return p.TextDocument.URI
 }

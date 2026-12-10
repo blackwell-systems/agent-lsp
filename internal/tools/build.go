@@ -159,7 +159,7 @@ func RunBuild(ctx context.Context, root, lang, path string) (BuildResult, error)
 		cmd.Env = append(os.Environ(), "GOWORK=off")
 	}
 
-	output, err := cmd.CombinedOutput()
+	output, err := runTrackedCombined(cmd)
 	exitCode := 0
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok {
@@ -204,7 +204,7 @@ func RunTests(ctx context.Context, root, lang, path string) (TestResult, error) 
 		cmd.Env = append(os.Environ(), "GOWORK=off")
 	}
 
-	output, err := cmd.CombinedOutput()
+	output, err := runTrackedCombined(cmd)
 	exitCode := 0
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok {

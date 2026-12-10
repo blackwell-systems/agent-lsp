@@ -100,6 +100,19 @@ func CheckInitialized(client *lsp.LSPClient) error {
 	return nil
 }
 
+// notInitializedMessage is the error for a query no initialized server could
+// answer. When a server was running and its process exited, it says so and
+// why, rather than only "not initialized", which read as if start_lsp had
+// never been called.
+func notInitializedMessage(clients ...*lsp.LSPClient) string {
+	for _, c := range clients {
+		if err := c.ExitError(); err != nil {
+			return fmt.Sprintf("LSP server has exited: %s. Call start_lsp (or restart_lsp_server) to start it again", err)
+		}
+	}
+	return "LSP client not initialized; call start_lsp first"
+}
+
 // appendHint adds a next-step hint to a tool result's text content.
 // The hint is appended as a separate line after the main content.
 // Error results and empty hints/content are returned unchanged.

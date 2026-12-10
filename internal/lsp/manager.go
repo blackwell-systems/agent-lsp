@@ -45,6 +45,9 @@ type managedEntry struct {
 	// entry (see LSPClient.SetServerSettings).
 	settings    map[string]any
 	initOptions any
+	// daemonLang is the language the entry's daemon is registered under,
+	// set when its client connects to a daemon broker.
+	daemonLang string
 }
 
 // newClient creates an unstarted client for e with its configured settings.
@@ -111,27 +114,42 @@ func NewMultiServerManager(entries []config.ServerEntry) *ServerManager {
 // StartAll starts all configured LSP servers with the given root directory.
 // Called from start_lsp tool handler in multi-server mode, or from main
 // after initialization.
+//
+// A server already running at rootDir is kept: start_lsp is idempotent, and
+// over HTTP another session may be using that server. A server at another
+// root, or one whose process has exited, is replaced (multi-server) or
+// restarted in place at rootDir (single-server). rootDir is checked before
+// anything is shut down, so a bad root leaves the running servers alone.
 func (m *ServerManager) StartAll(ctx context.Context, rootDir string) error {
+	if err := checkRootDir(rootDir); err != nil {
+		return err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	var started []*LSPClient
+	rollback := func() {
+		for _, c := range started {
+			if shutErr := c.Shutdown(ctx); shutErr != nil {
+				logging.Log(logging.LevelDebug, fmt.Sprintf("StartAll rollback shutdown: %v", shutErr))
+			}
+		}
+	}
 	for _, e := range m.entries {
 		if len(e.command) == 0 {
 			// Single-server mode: the client was pre-created by NewSingleServerManager
-			// with serverPath/serverArgs set. Initialize it in-place.
-			if e.client != nil && !e.client.IsInitialized() {
-				logging.Log(logging.LevelDebug, fmt.Sprintf("ServerManager.StartAll: initializing pre-created client %s", e.client.serverPath))
-				if err := e.client.Initialize(ctx, rootDir); err != nil {
-					for _, c := range started {
-						if shutErr := c.Shutdown(ctx); shutErr != nil {
-							logging.Log(logging.LevelDebug, fmt.Sprintf("StartAll rollback shutdown: %v", shutErr))
-						}
-					}
-					return fmt.Errorf("initialize pre-created client: %w", err)
-				}
+			// with serverPath/serverArgs set. Start or re-root it in place.
+			changed, err := startSingleLocked(ctx, e.client, rootDir)
+			if err != nil {
+				rollback()
+				return err
+			}
+			if changed {
 				started = append(started, e.client)
 			}
+			continue
+		}
+		if runningAt(e.client, rootDir) {
 			continue
 		}
 		// A client already running (from an earlier start_lsp) is replaced:
@@ -146,15 +164,81 @@ func (m *ServerManager) StartAll(ctx context.Context, rootDir string) error {
 		client := e.newClient()
 		logging.Log(logging.LevelDebug, fmt.Sprintf("ServerManager.StartAll: starting %s", e.command[0]))
 		if err := client.Initialize(ctx, rootDir); err != nil {
-			for _, c := range started {
-				if shutErr := c.Shutdown(ctx); shutErr != nil {
-					logging.Log(logging.LevelDebug, fmt.Sprintf("StartAll rollback shutdown: %v", shutErr))
-				}
-			}
+			rollback()
 			return fmt.Errorf("initialize server %s: %w", e.command[0], err)
 		}
 		e.client = client
 		started = append(started, client)
+	}
+	return nil
+}
+
+// startSingleLocked brings the single-server mode client up at rootDir: it
+// initializes a client that has not started, keeps one already running at
+// rootDir, and restarts in place one at another root or whose process has
+// exited (Restart re-opens its documents that are inside the new root). It
+// reports whether the client was started or restarted.
+func startSingleLocked(ctx context.Context, c *LSPClient, rootDir string) (bool, error) {
+	if c == nil {
+		return false, nil
+	}
+	if !c.IsInitialized() {
+		logging.Log(logging.LevelDebug, fmt.Sprintf("ServerManager: initializing pre-created client %s", c.serverPath))
+		if err := c.Initialize(ctx, rootDir); err != nil {
+			return false, fmt.Errorf("initialize server: %w", err)
+		}
+		return true, nil
+	}
+	if runningAt(c, rootDir) {
+		return false, nil
+	}
+	logging.Log(logging.LevelDebug, fmt.Sprintf("ServerManager: restarting %s at %s", c.serverPath, rootDir))
+	if _, err := c.Restart(ctx, rootDir); err != nil {
+		return false, fmt.Errorf("restart server at %s: %w", rootDir, err)
+	}
+	return true, nil
+}
+
+// runningAt reports whether c is initialized, its server is still running,
+// and it is rooted at rootDir.
+func runningAt(c *LSPClient, rootDir string) bool {
+	return c != nil && c.serverRunning() && sameRoot(c.RootDir(), rootDir)
+}
+
+// sameRoot compares two workspace roots after making them absolute and
+// resolving symlinks (on macOS /tmp is /private/tmp).
+func sameRoot(a, b string) bool {
+	return normalizeRoot(a) == normalizeRoot(b)
+}
+
+func normalizeRoot(p string) string {
+	if p == "" {
+		return ""
+	}
+	if abs, err := filepath.Abs(p); err == nil {
+		p = abs
+	}
+	if resolved, err := filepath.EvalSymlinks(p); err == nil {
+		p = resolved
+	}
+	return filepath.Clean(p)
+}
+
+// checkRootDir refuses a workspace root that is not an existing directory,
+// before any running server is shut down for it.
+func checkRootDir(rootDir string) error {
+	if rootDir == "" {
+		return fmt.Errorf("root_dir is required")
+	}
+	info, err := os.Stat(rootDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return fmt.Errorf("root_dir %s does not exist", rootDir)
+		}
+		return fmt.Errorf("root_dir %s: %w", rootDir, err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("root_dir %s is not a directory", rootDir)
 	}
 	return nil
 }
@@ -226,29 +310,55 @@ func (m *ServerManager) AllClients() []*LSPClient {
 	return out
 }
 
-// StartForLanguage starts (or restarts) the server whose languageID or extension
-// set matches languageID, initialises it at rootDir, and returns the client.
-// Returns an error if no server is configured for that language.
-// In single-server mode (no command set) the one pre-created client is returned
-// regardless of languageID — there is nothing else to choose from.
+// StartForLanguage starts the server whose languageID or extension set
+// matches languageID at rootDir and returns the client. A server already
+// running at rootDir is kept, as in StartAll; use RestartForLanguage to
+// replace it anyway. Returns an error if no server is configured for that
+// language. In single-server mode (no command set) the one pre-created client
+// is used regardless of languageID: there is nothing else to choose from.
 func (m *ServerManager) StartForLanguage(ctx context.Context, rootDir, languageID string) (*LSPClient, error) {
+	return m.startForLanguage(ctx, rootDir, languageID, false)
+}
+
+// RestartForLanguage is StartForLanguage, except that a server already
+// running at rootDir is replaced too (start_lsp with scope, whose generated
+// config the running server has not read).
+func (m *ServerManager) RestartForLanguage(ctx context.Context, rootDir, languageID string) (*LSPClient, error) {
+	return m.startForLanguage(ctx, rootDir, languageID, true)
+}
+
+func (m *ServerManager) startForLanguage(ctx context.Context, rootDir, languageID string, force bool) (*LSPClient, error) {
+	if err := checkRootDir(rootDir); err != nil {
+		return nil, err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	langLower := strings.ToLower(languageID)
 
 	for _, e := range m.entries {
-		// Single-server mode: command is nil; return the pre-created client.
+		// Single-server mode: command is nil; use the pre-created client.
 		if len(e.command) == 0 {
-			if e.client != nil && !e.client.IsInitialized() {
-				if err := e.client.Initialize(ctx, rootDir); err != nil {
-					return nil, fmt.Errorf("initialize server: %w", err)
+			if force && e.client != nil && e.client.IsInitialized() {
+				if _, err := e.client.Restart(ctx, rootDir); err != nil {
+					return nil, fmt.Errorf("restart server at %s: %w", rootDir, err)
 				}
+				return e.client, nil
+			}
+			if _, err := startSingleLocked(ctx, e.client, rootDir); err != nil {
+				return nil, err
 			}
 			return e.client, nil
 		}
 		// Match by languageID field or by any extension in the set.
 		if strings.ToLower(e.languageID) == langLower || e.extensions[langLower] {
+			// Keep a server already running at rootDir in the mode this
+			// start asks for. A language that runs in a daemon when started
+			// by language_id moves into one even if a direct server (from
+			// StartAll) runs at the same root.
+			if !force && runningAt(e.client, rootDir) && e.client.IsDaemon() == NeedsDaemon(langLower) {
+				return e.client, nil
+			}
 			// Daemon mode: for languages that need sustained indexing.
 			if NeedsDaemon(langLower) {
 				// Close previous daemon connection (socket only; daemon stays alive).
@@ -260,10 +370,11 @@ func (m *ServerManager) StartForLanguage(ctx context.Context, rootDir, languageI
 					return nil, err
 				}
 				e.client = client
+				e.daemonLang = langLower
 				return client, nil
 			}
 
-			// Direct mode: restart if already running.
+			// Direct mode: replace the running server.
 			if e.client != nil {
 				_ = e.client.Shutdown(ctx)
 			}
@@ -276,6 +387,41 @@ func (m *ServerManager) StartForLanguage(ctx context.Context, rootDir, languageI
 		}
 	}
 	return nil, fmt.Errorf("no server configured for language %q; check get_server_capabilities or reconfigure with the correct server binary", languageID)
+}
+
+// RestartDaemon restarts the language server behind a daemon client: it stops
+// the daemon client is connected to and starts a new one at rootDir (the
+// client's own root when empty). LSPClient.Restart cannot do this: a daemon
+// client has no process of its own, so restart_lsp_server failed with "exec:
+// no command" and left the session with no server until start_lsp.
+func (m *ServerManager) RestartDaemon(ctx context.Context, client *LSPClient, rootDir string) (*LSPClient, error) {
+	if rootDir == "" {
+		rootDir = client.RootDir()
+	}
+	if err := checkRootDir(rootDir); err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, e := range m.entries {
+		if e.client != client || e.daemonLang == "" {
+			continue
+		}
+		oldRoot := client.RootDir()
+		_ = client.Shutdown(ctx)
+		if err := StopDaemon(oldRoot, e.daemonLang); err != nil {
+			logging.Log(logging.LevelDebug, fmt.Sprintf("RestartDaemon: stop %s daemon at %s: %v", e.daemonLang, oldRoot, err))
+		}
+		waitForDaemonGone(oldRoot, e.daemonLang, 10*time.Second)
+		fresh, err := m.startOrConnectDaemon(ctx, rootDir, e.daemonLang, e.command, e.settings, e.initOptions)
+		if err != nil {
+			e.client = nil
+			return nil, err
+		}
+		e.client = fresh
+		return fresh, nil
+	}
+	return nil, fmt.Errorf("no configured daemon server owns this client; call start_lsp with language_id to start it again")
 }
 
 // startOrConnectDaemon checks for an existing daemon and connects, or spawns a new one.
@@ -310,26 +456,46 @@ func (m *ServerManager) startOrConnectDaemon(ctx context.Context, rootDir, langu
 
 	// Spawn a new daemon broker.
 	logging.Log(logging.LevelDebug, fmt.Sprintf("daemon: spawning new %s daemon for %s", languageID, rootDir))
-	if err := spawnDaemonProcess(rootDir, languageID, command, settings, initOptions); err != nil {
+	spawned, err := spawnDaemonProcess(rootDir, languageID, command, settings, initOptions)
+	if err != nil {
 		return nil, fmt.Errorf("daemon: failed to spawn broker: %w", err)
 	}
 
 	// Wait for the daemon to start and create its socket. The timeout
 	// is configurable via AGENT_LSP_BROKER_TIMEOUT_MS — see
 	// brokerStartTimeout. Poll every 500ms (compromise between
-	// responsiveness and CPU).
+	// responsiveness and CPU). A broker that exits first (its language
+	// server failed to start) ends the wait at once, with the reason from
+	// its log, instead of after the whole timeout.
 	const pollInterval = 500 * time.Millisecond
-	deadline := time.Now().Add(brokerStartTimeout())
+	deadline := time.NewTimer(brokerStartTimeout())
+	defer deadline.Stop()
+	ticker := time.NewTicker(pollInterval)
+	defer ticker.Stop()
 	var daemonInfo *DaemonInfo
-	for time.Now().Before(deadline) {
-		time.Sleep(pollInterval)
-		daemonInfo, _ = FindRunningDaemon(rootDir, languageID)
-		if daemonInfo != nil {
-			break
+	for daemonInfo == nil {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-spawned.exited:
+			// It may have registered just before exiting; check once more.
+			if info, _ := FindRunningDaemon(rootDir, languageID); info != nil && processAlive(info.PID) {
+				daemonInfo = info
+				continue
+			}
+			msg := fmt.Sprintf("daemon: the %s broker exited before it was ready", languageID)
+			if tail := spawned.logTail(); tail != "" {
+				msg += ": " + tail
+			}
+			if spawned.logPath != "" {
+				msg += " (log: " + spawned.logPath + ")"
+			}
+			return nil, errors.New(msg)
+		case <-deadline.C:
+			return nil, fmt.Errorf("daemon: broker did not start within %s (override via AGENT_LSP_BROKER_TIMEOUT_MS)", brokerStartTimeout())
+		case <-ticker.C:
+			daemonInfo, _ = FindRunningDaemon(rootDir, languageID)
 		}
-	}
-	if daemonInfo == nil {
-		return nil, fmt.Errorf("daemon: broker did not start within %s (override via AGENT_LSP_BROKER_TIMEOUT_MS)", brokerStartTimeout())
 	}
 
 	client, err := NewDaemonClient(daemonInfo)
@@ -350,11 +516,49 @@ func waitForDaemonGone(rootDir, languageID string, timeout time.Duration) {
 	}
 }
 
-func spawnDaemonProcess(rootDir, languageID string, command []string, settings map[string]any, initOptions any) error {
+// spawnedBroker is a broker process spawnDaemonProcess started.
+type spawnedBroker struct {
+	// exited is closed once the broker process has exited and been reaped.
+	exited <-chan struct{}
+	// logPath is the spawn log its output goes to, and logStart the size
+	// the log had before this spawn wrote to it.
+	logPath  string
+	logStart int64
+}
+
+// logTail returns the last lines this spawn wrote to its log, on one line.
+func (b *spawnedBroker) logTail() string {
+	if b.logPath == "" {
+		return ""
+	}
+	data, err := os.ReadFile(b.logPath)
+	if err != nil || int64(len(data)) <= b.logStart {
+		return ""
+	}
+	data = data[b.logStart:]
+	const maxTail = 1500
+	if len(data) > maxTail {
+		data = data[len(data)-maxTail:]
+	}
+	var lines []string
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "=== spawn ") {
+			continue
+		}
+		lines = append(lines, line)
+	}
+	if len(lines) > 5 {
+		lines = lines[len(lines)-5:]
+	}
+	return strings.Join(lines, " | ")
+}
+
+func spawnDaemonProcess(rootDir, languageID string, command []string, settings map[string]any, initOptions any) (*spawnedBroker, error) {
 	// Find our own binary path.
 	self, err := os.Executable()
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	cmdStr := strings.Join(command, ",")
@@ -366,7 +570,7 @@ func spawnDaemonProcess(rootDir, languageID string, command []string, settings m
 	}
 	settingsFile, err := writeBrokerSettings(rootDir, languageID, settings, initOptions)
 	if err != nil {
-		return fmt.Errorf("writing server settings for the daemon: %w", err)
+		return nil, fmt.Errorf("writing server settings for the daemon: %w", err)
 	}
 	if settingsFile != "" {
 		args = append(args, "--settings-file="+settingsFile)
@@ -377,11 +581,18 @@ func spawnDaemonProcess(rootDir, languageID string, command []string, settings m
 	// daemon broker is detached and writes nothing meaningful to
 	// stdout, but it logs info/warnings to stderr — without capture
 	// the parent saw silent failures.
+	spawned := &spawnedBroker{}
 	home, _ := os.UserHomeDir()
 	logDir := filepath.Join(home, ".cache", "agent-lsp", "spawn-logs")
 	_ = os.MkdirAll(logDir, 0755)
 	logPath := filepath.Join(logDir, fmt.Sprintf("%s.log", strings.ReplaceAll(languageID, string(os.PathSeparator), "_")))
-	if logFile, ferr := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644); ferr == nil {
+	var logFile *os.File
+	if f, ferr := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644); ferr == nil {
+		logFile = f
+		if info, serr := f.Stat(); serr == nil {
+			spawned.logStart = info.Size()
+		}
+		spawned.logPath = logPath
 		fmt.Fprintf(logFile, "\n=== spawn %s for %s @ %s ===\n", languageID, rootDir, time.Now().Format(time.RFC3339))
 		cmd.Stderr = logFile
 		cmd.Stdout = logFile
@@ -392,7 +603,24 @@ func spawnDaemonProcess(rootDir, languageID string, command []string, settings m
 	// Detach: don't let the subprocess die with us.
 	setSysProcAttr(cmd)
 
-	return cmd.Start()
+	err = cmd.Start()
+	if logFile != nil {
+		// The broker has its own copy of the descriptor.
+		_ = logFile.Close()
+	}
+	if err != nil {
+		return nil, err
+	}
+	// Reap the broker when it exits. Unreaped, a broker that died while
+	// this agent-lsp ran stayed a zombie, which the signal-0 liveness check
+	// counts as alive, so daemon-status listed it as ready.
+	exited := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(exited)
+	}()
+	spawned.exited = exited
+	return spawned, nil
 }
 
 // Shutdown gracefully shuts down all managed LSP clients.

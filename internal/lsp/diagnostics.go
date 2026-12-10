@@ -121,6 +121,14 @@ func WaitForDiagnosticsSettled(ctx context.Context, client *LSPClient, uris []st
 	ticker := time.NewTicker(50 * time.Millisecond)
 	defer ticker.Stop()
 
+	// For typescript-language-server, a quiet window can fall between its
+	// syntax and type-check publications; see typeCheckShortfall.
+	uriList := make([]string, 0, len(targets))
+	for uri := range targets {
+		uriList = append(uriList, uri)
+	}
+	typeCheckCounts := make(map[string]int, len(targets))
+
 	for {
 		select {
 		case <-ctx.Done():
@@ -144,14 +152,15 @@ func WaitForDiagnosticsSettled(ctx context.Context, client *LSPClient, uris []st
 			}
 		}
 		quiet := time.Since(lastPublish) >= quietWindow
-		if allCovered && quiet {
+		if allCovered && quiet && !client.typeCheckShortfall(ctx, uriList, typeCheckCounts) {
 			return true, nil
 		}
 		if time.Now().After(deadline) {
 			// Settled only if nothing is still arriving, no publication was
-			// stale, and the silent URIs belong to a server that stays silent
-			// on unchanged diagnostics.
-			return quiet && !anyStale && !client.RepublishesUnchangedDiagnostics(), nil
+			// stale, the silent URIs belong to a server that stays silent on
+			// unchanged diagnostics, and no type check result is missing.
+			return quiet && !anyStale && !client.RepublishesUnchangedDiagnostics() &&
+				!client.typeCheckShortfall(ctx, uriList, typeCheckCounts), nil
 		}
 	}
 }

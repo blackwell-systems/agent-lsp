@@ -17,5 +17,7 @@ func processAlive(pid int) bool {
 	if err != nil {
 		return false
 	}
-	return proc.Signal(syscall.Signal(0)) == nil
+	// A zombie (exited, not yet reaped by its parent) still receives
+	// signal 0; it is not alive.
+	return proc.Signal(syscall.Signal(0)) == nil && !isZombie(pid)
 }

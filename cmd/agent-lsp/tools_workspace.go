@@ -127,7 +127,7 @@ type ImportCacheArgs struct {
 func registerWorkspaceTools(d toolDeps) {
 	addToolWithPhaseCheck(d, &mcp.Tool{
 		Name:        "start_lsp",
-		Description: "Initialize or reinitialize the LSP server with a specific project root directory. Call this before using find_references, inspect_symbol, or get_diagnostics when working in a project different from the one the server was started with. root_dir should be the workspace root (directory containing go.mod, package.json, Cargo.toml, etc.). Optional language_id (e.g. \"go\", \"typescript\", \"rust\") selects a specific configured server in multi-server mode — use this when working in a mixed-language repo to ensure the correct server handles the workspace. If unsure which server is active, call get_server_capabilities first.",
+		Description: "Initialize the LSP server with a specific project root directory, or move it to a new one. A server already running at root_dir is kept (use restart_lsp_server to restart it). Call this before using find_references, inspect_symbol, or get_diagnostics when working in a project different from the one the server was started with. root_dir should be the workspace root (directory containing go.mod, package.json, Cargo.toml, etc.). Optional language_id (e.g. \"go\", \"typescript\", \"rust\") selects a specific configured server in multi-server mode — use this when working in a mixed-language repo to ensure the correct server handles the workspace. If unsure which server is active, call get_server_capabilities first.",
 		Annotations: &mcp.ToolAnnotations{
 			Title:           "Start LSP Server",
 			ReadOnlyHint:    false,
@@ -150,9 +150,7 @@ func registerWorkspaceTools(d toolDeps) {
 				return makeCallToolResult(types.ErrorResult(fmt.Sprintf("passive initialize failed: %s", err))), nil, nil
 			}
 			d.cs.set(client)
-			if d.notifyHub != nil {
-				wireNotificationsToClient(d.notifyHub, client)
-			}
+			d.wireNotifications(client)
 			return makeCallToolResult(types.TextResult("Connected to existing language server at " + args.Connect)), nil, nil
 		}
 
@@ -174,14 +172,18 @@ func registerWorkspaceTools(d toolDeps) {
 						}()
 					}
 				}
-				client, err := sm.StartForLanguage(ctx, args.RootDir, args.LanguageID)
+				// A running server at this root is kept, unless scope asks for
+				// a config it has not read yet.
+				start := sm.StartForLanguage
+				if args.Scope != "" {
+					start = sm.RestartForLanguage
+				}
+				client, err := start(ctx, args.RootDir, args.LanguageID)
 				if err != nil {
 					return makeCallToolResult(types.ErrorResult(err.Error())), nil, nil
 				}
 				d.cs.set(client)
-				if d.notifyHub != nil {
-					wireNotificationsToClient(d.notifyHub, client)
-				}
+				d.wireNotifications(client)
 				// Block until workspace indexing completes if requested.
 				if args.ReadyTimeoutSeconds > 0 {
 					client.WaitForWorkspaceReadyTimeout(ctx, time.Duration(args.ReadyTimeoutSeconds)*time.Second)
@@ -193,9 +195,7 @@ func registerWorkspaceTools(d toolDeps) {
 			}
 			if c := d.resolver.DefaultClient(); c != nil {
 				d.cs.set(c)
-				if d.notifyHub != nil {
-					wireNotificationsToClient(d.notifyHub, c)
-				}
+				d.wireNotifications(c)
 			}
 			// Block until workspace indexing completes if requested.
 			// Servers like jdtls emit $/progress tokens during Maven/Gradle
@@ -208,10 +208,8 @@ func registerWorkspaceTools(d toolDeps) {
 			return makeCallToolResult(types.TextResult("LSP server started successfully")), nil, nil
 		}
 		r, err := tools.HandleStartLsp(ctx, d.cs.get, d.cs.set, d.serverPath, d.serverArgs, toolArgsToMap(args))
-		if err == nil && d.notifyHub != nil {
-			if c := d.cs.get(); c != nil {
-				wireNotificationsToClient(d.notifyHub, c)
-			}
+		if err == nil {
+			d.wireNotifications(d.cs.get())
 		}
 		return makeCallToolResult(r), nil, err
 	})
@@ -227,6 +225,19 @@ func registerWorkspaceTools(d toolDeps) {
 			OpenWorldHint:   boolPtr(false),
 		},
 	}, func(ctx context.Context, req *mcp.CallToolRequest, args RestartLspArgs) (*mcp.CallToolResult, any, error) {
+		// A daemon client's server runs under the broker: restart the daemon.
+		if c := d.cs.get(); c != nil && c.IsDaemon() {
+			if sm, ok := d.resolver.(*lsp.ServerManager); ok {
+				fresh, err := sm.RestartDaemon(ctx, c, args.RootDir)
+				if err != nil {
+					d.cs.set(nil)
+					return makeCallToolResult(types.ErrorResult(fmt.Sprintf("failed to restart LSP server: %s", err))), nil, nil
+				}
+				d.cs.set(fresh)
+				d.wireNotifications(fresh)
+				return makeCallToolResult(types.TextResult("LSP server restarted successfully (its daemon was replaced).")), nil, nil
+			}
+		}
 		r, err := tools.HandleRestartLspServer(ctx, d.cs.get(), toolArgsToMap(args))
 		return makeCallToolResult(r), nil, err
 	})
@@ -575,11 +586,7 @@ func diagnosticsForAllOpenDocuments(ctx context.Context, clients []*lsp.LSPClien
 		if err != nil {
 			return nil, err
 		}
-		name, _ := c.GetServerInfo()
-		if name == "" {
-			name = c.ServerBinary()
-		}
-		combined.Content = append(combined.Content, types.ContentItem{Type: "text", Text: "## Server: " + name})
+		combined.Content = append(combined.Content, types.ContentItem{Type: "text", Text: "## Server: " + c.ServerName()})
 		combined.Content = append(combined.Content, r.Content...)
 		combined.IsError = combined.IsError || r.IsError
 	}

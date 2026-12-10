@@ -190,6 +190,8 @@ type langResult struct {
 var (
 	multilangBinaryOnce sync.Once
 	multilangBinaryPath string
+	// multilangBinaryDir holds the built binary; TestMain removes it.
+	multilangBinaryDir string
 )
 
 // testDir returns the directory containing this test file.
@@ -204,6 +206,16 @@ func testDir(t *testing.T) string {
 
 // getMultilangBinary builds the agent-lsp binary once and returns its path.
 // Returns empty string if build fails.
+// TestMain removes the agent-lsp binary built for the run, which was left
+// in the temp directory (22MB) by every go test invocation.
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if multilangBinaryDir != "" {
+		_ = os.RemoveAll(multilangBinaryDir)
+	}
+	os.Exit(code)
+}
+
 func getMultilangBinary(t *testing.T) string {
 	t.Helper()
 	multilangBinaryOnce.Do(func() {
@@ -211,6 +223,7 @@ func getMultilangBinary(t *testing.T) string {
 		if err != nil {
 			return
 		}
+		multilangBinaryDir = tmp
 		p := filepath.Join(tmp, "agent-lsp")
 		// test/multi_lang_test.go → test/ → repo root (two levels up)
 		_, filename, _, ok := runtime.Caller(0)

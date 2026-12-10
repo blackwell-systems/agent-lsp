@@ -637,12 +637,20 @@ func RunHTTP(ctx context.Context, server *mcp.Server, addr string, token string)
 	// ahead of need (HTTP clients pre-dial, health checkers connect), so one
 	// unused connection made every shutdown take the full timeout and return
 	// an error. Nothing is in flight on them, so shutdown closes them.
+	// A connection that reaches StateNew after the sweep below (accepted just
+	// before the listener closed) is closed on arrival, or it would hold
+	// shutdown for those five seconds.
 	var freshMu sync.Mutex
 	fresh := make(map[net.Conn]struct{})
+	shuttingDown := false
 	httpServer.ConnState = func(c net.Conn, state http.ConnState) {
 		freshMu.Lock()
 		defer freshMu.Unlock()
 		if state == http.StateNew {
+			if shuttingDown {
+				_ = c.Close()
+				return
+			}
 			fresh[c] = struct{}{}
 		} else {
 			delete(fresh, c)
@@ -662,6 +670,7 @@ func RunHTTP(ctx context.Context, server *mcp.Server, addr string, token string)
 		done := make(chan error, 1)
 		go func() { done <- httpServer.Shutdown(shutdownCtx) }()
 		freshMu.Lock()
+		shuttingDown = true
 		for c := range fresh {
 			_ = c.Close()
 		}

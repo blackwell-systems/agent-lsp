@@ -116,10 +116,41 @@ jobs:
       - name: Run daemon-path diagnostics test
         run: GOWORK=off go test -v -run "TestDaemonPathDiagnostics" ./test/ -timeout 10m
 
-      # HTTP transport: real MCP calls over streamable HTTP against gopls,
-      # with several sessions on one server.
+
+  # End-to-end runtime modes: the real binary over HTTP, with daemon-backed
+  # servers, with several servers behind one agent-lsp, and through the
+  # server lifecycle (start, crash, restart, re-root, external edits,
+  # shutdown). Separate from multi-lang-core so the two run in parallel.
+  runtime-modes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: 'go.mod'
+          cache: true
+
+      - name: Install gopls
+        run: go install golang.org/x/tools/gopls@v0.24.0
+
+      - name: Install TypeScript language server
+        run: npm install -g typescript-language-server@6.0.3 typescript@6.0.3
+
+      - name: Install Pyright
+        run: npm install -g pyright
+
       - name: Run HTTP mode tests
-        run: GOWORK=off go test -v -run "^TestHTTPMode(ToolsAgainstGopls|Auth|StartupAuthGuards|BodyLimit|GracefulShutdown|ToolCallLongerThanWriteTimeout|SkillPhaseIsPerSession|LogNotificationsReachTheirSession)$" ./test/ -timeout 10m
+        run: GOWORK=off go test -v -run "TestHTTPMode" ./test/ -timeout 15m
+
+      - name: Run daemon mode tests
+        run: GOWORK=off go test -v -run "TestDaemonMode" ./test/ -timeout 15m
+
+      - name: Run multi-server tests
+        run: GOWORK=off go test -v -run "TestMultiServer" ./test/ -timeout 20m
+
+      - name: Run lifecycle tests
+        run: GOWORK=off go test -v -run "TestLifecycle" ./test/ -timeout 15m
 
   # Java (jdtls) — isolated job to avoid memory contention with other language servers.
   # jdtls cold-start requires sole access to runner memory; SIGTERM under multi-server
