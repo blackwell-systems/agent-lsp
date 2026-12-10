@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, Semantic Versioning.
 
-## [Unreleased]
+## [0.27.0] - 2026-12-10
 
 A hardening release. Four new end-to-end test suites drive the real binary through HTTP mode, daemon mode, multi-server mode and the language server lifecycle (start, crash, restart, re-root, external edits, shutdown), and now run in CI. The changes below come from what they exercised.
 
