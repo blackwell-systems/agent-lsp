@@ -168,7 +168,9 @@ A server entry can also carry:
 |-------|-----------------|
 | `settings` | The answer to the server's `workspace/configuration` requests, by section (`"rust-analyzer"`, or a dotted path such as `"rust-analyzer.check"`), and pushed once after `initialize` in `workspace/didChangeConfiguration`. |
 | `initialization_options` | The `initialize` request's `initializationOptions`, verbatim. Servers that load the project before asking for their settings (rust-analyzer) take their first settings from here. |
-| `build_command`, `test_command` | The command `run_build` / `run_tests` run for this language instead of the built-in one: `[binary, args...]`, with an argument `"{path}"` replaced by the requested path. |
+| `build_command`, `test_command` | The command `run_build` / `run_tests` run for this language instead of the built-in one: `[binary, args...]`, run directly (no shell), with an argument `"{path}"` replaced by the requested path. Without a `"{path}"` argument, a requested path is appended; when no path is requested, nothing is added (no built-in default such as Go's `./...`). |
+
+These fields are read only from the file passed with `--config` or `--merge-config`, never from the workspace. Settings also reach servers that agent-lsp runs as background daemons for large Python and TypeScript/JavaScript workspaces; a daemon that is already running keeps the settings it started with, so run `agent-lsp daemon-stop` after changing them.
 
 For example, rust-analyzer's `cargo check` and build scripts through a wrapper, with the build scripts in their own target directory:
 

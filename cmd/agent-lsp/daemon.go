@@ -18,7 +18,7 @@ import (
 // runDaemonBroker is called when the binary is invoked as "agent-lsp daemon-broker".
 // This is the persistent subprocess that owns the language server.
 func runDaemonBroker(args []string) {
-	var rootDir, languageID, command string
+	var rootDir, languageID, command, settingsFile string
 
 	for _, arg := range args {
 		switch {
@@ -28,6 +28,8 @@ func runDaemonBroker(args []string) {
 			languageID = arg[len("--language="):]
 		case strings.HasPrefix(arg, "--command="):
 			command = arg[len("--command="):]
+		case strings.HasPrefix(arg, "--settings-file="):
+			settingsFile = arg[len("--settings-file="):]
 		}
 	}
 
@@ -41,6 +43,14 @@ func runDaemonBroker(args []string) {
 		RootDir:    rootDir,
 		LanguageID: languageID,
 		Command:    parts,
+	}
+	if settingsFile != "" {
+		settings, initOptions, err := lsp.ReadBrokerSettings(settingsFile)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "daemon-broker: reading %s: %v\n", settingsFile, err)
+			os.Exit(1)
+		}
+		cfg.Settings, cfg.InitOptions = settings, initOptions
 	}
 
 	if err := lsp.RunBroker(cfg); err != nil {

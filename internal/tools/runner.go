@@ -60,6 +60,11 @@ type languageRunner struct {
 	buildArgs []string // template args; "{path}" is replaced at runtime
 	testCmd   string
 	testArgs  []string // template args; "{path}" is replaced at runtime
+	// buildConfigured and testConfigured mark a command that came from the
+	// server config (build_command / test_command). Such a command receives
+	// only the path the caller gave, never a built-in default such as "./...".
+	buildConfigured bool
+	testConfigured  bool
 }
 
 // runners is the dispatch table for language-specific build and test commands.
@@ -143,9 +148,11 @@ func SetRunCommands(languageID string, build, test []string) {
 	}
 	if len(build) > 0 {
 		r.buildCmd, r.buildArgs = build[0], append([]string(nil), build[1:]...)
+		r.buildConfigured = true
 	}
 	if len(test) > 0 {
 		r.testCmd, r.testArgs = test[0], append([]string(nil), test[1:]...)
+		r.testConfigured = true
 	}
 	runnerOverrides[languageID] = r
 }

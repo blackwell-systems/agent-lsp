@@ -6,11 +6,11 @@ The format is based on Keep a Changelog, Semantic Versioning.
 ## [Unreleased]
 
 ### Added
-- **Per-server settings in the config file**: a server entry in `--config` / `--merge-config` takes `settings` (the answer to the server's `workspace/configuration` requests, by section or dotted path, also pushed once in `workspace/didChangeConfiguration`) and `initialization_options` (sent verbatim at `initialize`, over the built-in ones for gopls and jdtls). Until now agent-lsp answered every configuration request with `{}` (Metals aside), so a server's settings could not be changed at all; rust-analyzer's `check.overrideCommand` and `cargo.buildScripts.overrideCommand`, for example, now can be.
-- **`build_command` and `test_command` per server**: replace the command `run_build` / `run_tests` run for that language (`"{path}"` is replaced by the requested path).
+- **Per-server settings in the config file**: a server entry in `--config` / `--merge-config` takes `settings` (the answer to the server's `workspace/configuration` requests, by section or dotted path, also pushed once in `workspace/didChangeConfiguration`) and `initialization_options` (sent verbatim at `initialize`, over the built-in ones for gopls and jdtls). Until now agent-lsp answered every configuration request with `{}` (Metals aside), so a server's settings could not be changed at all; rust-analyzer's `check.overrideCommand` and `cargo.buildScripts.overrideCommand`, for example, now can be. Settings also reach servers run as background daemons (large Python and TypeScript/JavaScript workspaces). Contributed by [@StresseJesse](https://github.com/StresseJesse) ([#89](https://github.com/blackwell-systems/agent-lsp/pull/89)).
+- **`build_command` and `test_command` per server**: replace the command `run_build` / `run_tests` run for that language, run directly without a shell (`"{path}"` is replaced by the requested path; with no path requested, no built-in default such as Go's `./...` is added). Read only from the `--config` / `--merge-config` file. Contributed by [@StresseJesse](https://github.com/StresseJesse).
 
 ### Fixed
-- **Re-rooting with `start_lsp` left the previous servers running**: `start_lsp` without `language_id` (StartAll) replaced its clients without shutting them down, so each re-root kept another server process with its whole workspace in memory (rust-analyzer: 1-2 GB each) until agent-lsp exited. StartAll now shuts down the clients it replaces.
+- **Re-rooting with `start_lsp` left the previous servers running**: `start_lsp` without `language_id` (StartAll) replaced its clients without shutting them down, so each re-root kept another server process with its whole workspace in memory (rust-analyzer: 1-2 GB each) until agent-lsp exited. StartAll now shuts down the clients it replaces. Contributed by [@StresseJesse](https://github.com/StresseJesse).
 
 ## [0.25.0] - 2026-12-04
 

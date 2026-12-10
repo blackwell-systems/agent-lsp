@@ -255,7 +255,7 @@ func (m *ServerManager) StartForLanguage(ctx context.Context, rootDir, languageI
 				if e.client != nil {
 					_ = e.client.Shutdown(ctx)
 				}
-				client, err := m.startOrConnectDaemon(ctx, rootDir, langLower, e.command)
+				client, err := m.startOrConnectDaemon(ctx, rootDir, langLower, e.command, e.settings, e.initOptions)
 				if err != nil {
 					return nil, err
 				}
@@ -279,7 +279,10 @@ func (m *ServerManager) StartForLanguage(ctx context.Context, rootDir, languageI
 }
 
 // startOrConnectDaemon checks for an existing daemon and connects, or spawns a new one.
-func (m *ServerManager) startOrConnectDaemon(ctx context.Context, rootDir, languageID string, command []string) (*LSPClient, error) {
+//
+// A daemon that is already running keeps the settings it was started with;
+// stop it (agent-lsp daemon-stop) for changed settings to take effect.
+func (m *ServerManager) startOrConnectDaemon(ctx context.Context, rootDir, languageID string, command []string, settings map[string]any, initOptions any) (*LSPClient, error) {
 	// Remove state for daemons whose processes died without cleanup.
 	CleanupStaleDaemons()
 
@@ -297,7 +300,7 @@ func (m *ServerManager) startOrConnectDaemon(ctx context.Context, rootDir, langu
 
 	// Spawn a new daemon broker.
 	logging.Log(logging.LevelDebug, fmt.Sprintf("daemon: spawning new %s daemon for %s", languageID, rootDir))
-	if err := spawnDaemonProcess(rootDir, languageID, command); err != nil {
+	if err := spawnDaemonProcess(rootDir, languageID, command, settings, initOptions); err != nil {
 		return nil, fmt.Errorf("daemon: failed to spawn broker: %w", err)
 	}
 
@@ -327,7 +330,7 @@ func (m *ServerManager) startOrConnectDaemon(ctx context.Context, rootDir, langu
 }
 
 // spawnDaemonProcess launches the daemon-broker as a detached subprocess.
-func spawnDaemonProcess(rootDir, languageID string, command []string) error {
+func spawnDaemonProcess(rootDir, languageID string, command []string, settings map[string]any, initOptions any) error {
 	// Find our own binary path.
 	self, err := os.Executable()
 	if err != nil {
@@ -340,6 +343,13 @@ func spawnDaemonProcess(rootDir, languageID string, command []string) error {
 		"--root-dir=" + rootDir,
 		"--language=" + languageID,
 		"--command=" + cmdStr,
+	}
+	settingsFile, err := writeBrokerSettings(rootDir, languageID, settings, initOptions)
+	if err != nil {
+		return fmt.Errorf("writing server settings for the daemon: %w", err)
+	}
+	if settingsFile != "" {
+		args = append(args, "--settings-file="+settingsFile)
 	}
 
 	cmd := exec.Command(self, args...)

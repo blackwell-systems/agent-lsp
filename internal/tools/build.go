@@ -140,8 +140,12 @@ func RunBuild(ctx context.Context, root, lang, path string) (BuildResult, error)
 		return BuildResult{}, fmt.Errorf("unsupported language: %s", lang)
 	}
 
-	// Resolve the path placeholder.
-	resolvedPath := resolveBuildPath(lang, path)
+	// Resolve the path placeholder. A configured command gets only the path
+	// the caller gave.
+	resolvedPath := path
+	if !runner.buildConfigured {
+		resolvedPath = resolveBuildPath(lang, path)
+	}
 
 	// Build args by replacing "{path}" placeholder or appending path.
 	args := applyPathArg(runner.buildArgs, resolvedPath)
@@ -181,8 +185,12 @@ func RunTests(ctx context.Context, root, lang, path string) (TestResult, error) 
 		return TestResult{}, fmt.Errorf("unsupported language: %s", lang)
 	}
 
-	// Resolve the path placeholder.
-	resolvedPath := resolveTestPath(lang, path)
+	// Resolve the path placeholder. A configured command gets only the path
+	// the caller gave.
+	resolvedPath := path
+	if !runner.testConfigured {
+		resolvedPath = resolveTestPath(lang, path)
+	}
 
 	// Build args by replacing "{path}" placeholder or appending path.
 	args := applyPathArg(runner.testArgs, resolvedPath)

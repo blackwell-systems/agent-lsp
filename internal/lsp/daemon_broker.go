@@ -44,6 +44,52 @@ type BrokerConfig struct {
 	RootDir    string
 	LanguageID string
 	Command    []string // e.g. ["pyright-langserver", "--stdio"]
+	// Settings and InitOptions are the server entry's settings and
+	// initialization_options (see LSPClient.SetServerSettings).
+	Settings    map[string]any
+	InitOptions any
+}
+
+// brokerServerSettings is the file a broker reads its server settings from.
+// Settings go through a file in the daemon's state directory, not the broker's
+// command line, where every local user could read them in a process list.
+type brokerServerSettings struct {
+	Settings    map[string]any `json:"settings,omitempty"`
+	InitOptions any            `json:"initialization_options,omitempty"`
+}
+
+// writeBrokerSettings writes settings for a broker to its state directory and
+// returns the file's path, or "" when there is nothing to pass.
+func writeBrokerSettings(rootDir, languageID string, settings map[string]any, initOptions any) (string, error) {
+	if len(settings) == 0 && initOptions == nil {
+		return "", nil
+	}
+	dir := DaemonDir(rootDir, languageID)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	data, err := json.Marshal(brokerServerSettings{Settings: settings, InitOptions: initOptions})
+	if err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, "server-settings.json")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// ReadBrokerSettings loads the file written by writeBrokerSettings.
+func ReadBrokerSettings(path string) (map[string]any, any, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	var s brokerServerSettings
+	if err := json.Unmarshal(data, &s); err != nil {
+		return nil, nil, err
+	}
+	return s.Settings, s.InitOptions, nil
 }
 
 // RunBroker is the main entrypoint for the daemon-broker subprocess.
@@ -90,6 +136,7 @@ func RunBroker(cfg BrokerConfig) error {
 	// Start language server.
 	logging.Log(logging.LevelInfo, fmt.Sprintf("daemon: NewLSPClient cmd=%v", cfg.Command))
 	client := NewLSPClient(cfg.Command[0], cfg.Command[1:])
+	client.SetServerSettings(cfg.Settings, cfg.InitOptions)
 	ctx := context.Background()
 	logging.Log(logging.LevelInfo, fmt.Sprintf("daemon: calling client.Initialize rootDir=%q", cfg.RootDir))
 	if err := client.Initialize(ctx, cfg.RootDir); err != nil {

@@ -64,3 +64,38 @@ func TestStartAll_ShutsDownPreviousClients(t *testing.T) {
 		t.Fatal("StartAll left the previous server running")
 	}
 }
+
+// Auto-detect makes separate entries that share a binary (typescript and
+// javascript use typescript-language-server, c and cpp use clangd). Starting
+// and re-rooting must keep a live server for each of them.
+func TestStartAll_SharedBinaryEntriesKeepTheirServers(t *testing.T) {
+	t.Setenv("AGENT_LSP_DISABLE_WATCHER", "1")
+	t.Setenv("AGENT_LSP_FAKE_SERVER", "1")
+	cmd := []string{os.Args[0], "-test.run=^TestHelperFakeLSPServer$"}
+	m := NewMultiServerManager([]config.ServerEntry{
+		{LanguageID: "typescript", Extensions: []string{"ts"}, Command: cmd},
+		{LanguageID: "javascript", Extensions: []string{"js"}, Command: cmd},
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	t.Cleanup(func() { _ = m.Shutdown(context.Background()) })
+	root := t.TempDir()
+	for i := 0; i < 2; i++ {
+		if err := m.StartAll(ctx, root); err != nil {
+			t.Fatal(err)
+		}
+	}
+	time.Sleep(300 * time.Millisecond)
+	for _, f := range []string{"/x/a.ts", "/x/a.js"} {
+		c := m.ClientForFile(f)
+		if c == nil {
+			t.Fatalf("%s: no client", f)
+		}
+		c.mu.Lock()
+		dead := c.exited || c.cmd == nil
+		c.mu.Unlock()
+		if dead {
+			t.Errorf("%s: its server is not running", f)
+		}
+	}
+}

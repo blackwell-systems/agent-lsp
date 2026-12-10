@@ -1,7 +1,9 @@
 package tools
 
 import (
+	"context"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -41,5 +43,39 @@ func TestSetRunCommands(t *testing.T) {
 	SetRunCommands("cobol", []string{"make"}, nil)
 	if c, ok := runnerFor("cobol"); !ok || c.buildCmd != "make" {
 		t.Errorf("an override adds a runner for a new language: %+v %v", c, ok)
+	}
+}
+
+// A configured command runs with only the path the caller gave: no built-in
+// default such as Go's "./..." is appended when no path is requested.
+func TestRunBuild_ConfiguredCommandGetsNoDefaultPath(t *testing.T) {
+	t.Cleanup(func() {
+		runnerOverridesMu.Lock()
+		runnerOverrides = map[string]languageRunner{}
+		runnerOverridesMu.Unlock()
+	})
+	dir := t.TempDir()
+	// "echo" prints its arguments, so the output shows exactly what was passed.
+	SetRunCommands("go", []string{"echo", "wrapper-build"}, []string{"echo", "wrapper-test"})
+	res, err := RunBuild(context.Background(), dir, "go", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(res.Raw); got != "wrapper-build" {
+		t.Errorf("build ran with %q, want only the configured arguments", got)
+	}
+	res, err = RunBuild(context.Background(), dir, "go", "./cmd/...")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(res.Raw); got != "wrapper-build ./cmd/..." {
+		t.Errorf("build with a path ran with %q", got)
+	}
+	tres, err := RunTests(context.Background(), dir, "go", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(tres.Raw, "wrapper-test") || strings.Contains(tres.Raw, "./...") {
+		t.Errorf("test ran with %q, want no default path", tres.Raw)
 	}
 }
