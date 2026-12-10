@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, Semantic Versioning.
 
-## [Unreleased]
+## [0.26.1] - 2026-12-10
 
 ### Fixed
 - **`get_diagnostics` returned nothing for Python and TypeScript when started with a language** ([#90](https://github.com/blackwell-systems/agent-lsp/issues/90), [#88](https://github.com/blackwell-systems/agent-lsp/issues/88)): `start_lsp` with `language_id` runs Python, TypeScript and JavaScript servers in a background daemon, and the daemon passed requests to the server but never passed the server's pushed diagnostics back. So on that path `get_diagnostics` waited 25 seconds and reported "the server has not published any for this document" for Pyright, pyrefly and typescript-language-server alike, even when the file had errors. The daemon client also assumed a fixed set of server capabilities that left out pull diagnostics, so a server that answers only pull requests (typescript-go) was never asked. The daemon now relays pushed diagnostics, with their document versions, to every connected agent-lsp, and reports the server's real capabilities. A daemon started by an earlier agent-lsp is replaced automatically the next time it is used. A test in CI now covers this path. Reported by [@Seleenein](https://github.com/Seleenein) and [@Jictyvoo](https://github.com/Jictyvoo).
