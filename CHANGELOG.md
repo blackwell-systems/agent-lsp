@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, Semantic Versioning.
 
-## [Unreleased]
+## [0.26.0] - 2026-12-10
 
 ### Added
 - **Per-server settings in the config file**: a server entry in `--config` / `--merge-config` takes `settings` (the answer to the server's `workspace/configuration` requests, by section or dotted path, also pushed once in `workspace/didChangeConfiguration`) and `initialization_options` (sent verbatim at `initialize`, over the built-in ones for gopls and jdtls). Until now agent-lsp answered every configuration request with `{}` (Metals aside), so a server's settings could not be changed at all; rust-analyzer's `check.overrideCommand` and `cargo.buildScripts.overrideCommand`, for example, now can be. Settings also reach servers run as background daemons (large Python and TypeScript/JavaScript workspaces). Contributed by [@StresseJesse](https://github.com/StresseJesse) ([#89](https://github.com/blackwell-systems/agent-lsp/pull/89)).
