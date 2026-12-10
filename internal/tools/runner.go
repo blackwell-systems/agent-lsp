@@ -9,7 +9,11 @@
 // go_to_definition or find_references.
 package tools
 
-import "github.com/blackwell-systems/agent-lsp/internal/types"
+import (
+	"sync"
+
+	"github.com/blackwell-systems/agent-lsp/internal/types"
+)
 
 // BuildError is a single compilation error or diagnostic returned by run_build.
 type BuildError struct {
@@ -114,4 +118,47 @@ var runners = map[string]languageRunner{
 		testCmd:   "gradle",
 		testArgs:  []string{"test", "--quiet"},
 	},
+}
+
+// runnerOverrides holds the build and test commands a server config gives for
+// a language (build_command / test_command), which replace the built-in ones.
+var (
+	runnerOverridesMu sync.RWMutex
+	runnerOverrides   = map[string]languageRunner{}
+)
+
+// SetRunCommands replaces the run_build and/or run_tests command for
+// languageID. Each command is [binary, arg1, ...] with an optional "{path}"
+// argument; an empty command keeps that half of the built-in runner (or leaves
+// it unset for a language with none).
+func SetRunCommands(languageID string, build, test []string) {
+	if languageID == "" || (len(build) == 0 && len(test) == 0) {
+		return
+	}
+	runnerOverridesMu.Lock()
+	defer runnerOverridesMu.Unlock()
+	r := runners[languageID]
+	if o, ok := runnerOverrides[languageID]; ok {
+		r = o
+	}
+	if len(build) > 0 {
+		r.buildCmd, r.buildArgs = build[0], append([]string(nil), build[1:]...)
+	}
+	if len(test) > 0 {
+		r.testCmd, r.testArgs = test[0], append([]string(nil), test[1:]...)
+	}
+	runnerOverrides[languageID] = r
+}
+
+// runnerFor returns the build and test commands for lang: a configured
+// override, else the built-in runner.
+func runnerFor(lang string) (languageRunner, bool) {
+	runnerOverridesMu.RLock()
+	o, ok := runnerOverrides[lang]
+	runnerOverridesMu.RUnlock()
+	if ok {
+		return o, true
+	}
+	r, ok := runners[lang]
+	return r, ok
 }

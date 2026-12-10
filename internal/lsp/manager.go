@@ -41,6 +41,17 @@ type managedEntry struct {
 	languageID string
 	// preserved for StartAll
 	command []string
+	// settings and initOptions are handed to every client started for this
+	// entry (see LSPClient.SetServerSettings).
+	settings    map[string]any
+	initOptions any
+}
+
+// newClient creates an unstarted client for e with its configured settings.
+func (e *managedEntry) newClient() *LSPClient {
+	c := NewLSPClient(e.command[0], e.command[1:])
+	c.SetServerSettings(e.settings, e.initOptions)
+	return c
 }
 
 // ServerManager implements ClientResolver and manages one or more LSP server
@@ -86,10 +97,12 @@ func NewMultiServerManager(entries []config.ServerEntry) *ServerManager {
 		}
 
 		managed = append(managed, &managedEntry{
-			client:     nil,
-			extensions: exts,
-			languageID: langID,
-			command:    e.Command,
+			client:      nil,
+			extensions:  exts,
+			languageID:  langID,
+			command:     e.Command,
+			settings:    e.Settings,
+			initOptions: e.InitializationOptions,
 		})
 	}
 	return &ServerManager{entries: managed}
@@ -121,7 +134,16 @@ func (m *ServerManager) StartAll(ctx context.Context, rootDir string) error {
 			}
 			continue
 		}
-		client := NewLSPClient(e.command[0], e.command[1:])
+		// A client already running (from an earlier start_lsp) is replaced:
+		// nothing refers to it once e.client moves on, so left running it
+		// would keep its whole workspace in memory until agent-lsp exits.
+		if e.client != nil {
+			if err := e.client.Shutdown(ctx); err != nil {
+				logging.Log(logging.LevelDebug, fmt.Sprintf("StartAll: shutdown of previous %s: %v", e.command[0], err))
+			}
+			e.client = nil
+		}
+		client := e.newClient()
 		logging.Log(logging.LevelDebug, fmt.Sprintf("ServerManager.StartAll: starting %s", e.command[0]))
 		if err := client.Initialize(ctx, rootDir); err != nil {
 			for _, c := range started {
@@ -245,7 +267,7 @@ func (m *ServerManager) StartForLanguage(ctx context.Context, rootDir, languageI
 			if e.client != nil {
 				_ = e.client.Shutdown(ctx)
 			}
-			client := NewLSPClient(e.command[0], e.command[1:])
+			client := e.newClient()
 			if err := client.Initialize(ctx, rootDir); err != nil {
 				return nil, fmt.Errorf("initialize server for %q: %w", languageID, err)
 			}
@@ -357,6 +379,12 @@ func (m *ServerManager) Shutdown(ctx context.Context) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// LanguageIDForEntry returns the language ID a server entry is routed and
+// matched under: its LanguageID, else one inferred from its first extension.
+func LanguageIDForEntry(entry config.ServerEntry) string {
+	return inferLanguageID(entry)
 }
 
 // inferLanguageID returns a reasonable language ID from the server entry.

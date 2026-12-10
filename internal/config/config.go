@@ -15,6 +15,25 @@ type ServerEntry struct {
 	// LanguageID is used when opening documents (e.g. "go", "typescript").
 	// If empty, inferred from Extensions[0] via the built-in extension map.
 	LanguageID string `json:"language_id,omitempty"`
+
+	// Settings answers the server's workspace/configuration requests, by
+	// section: {"rust-analyzer": {"check": {...}}} answers a request for the
+	// section "rust-analyzer" (or "rust-analyzer.check") with that object. It
+	// is also sent once after initialize in workspace/didChangeConfiguration,
+	// for servers that read their settings from that notification.
+	Settings map[string]any `json:"settings,omitempty"`
+
+	// InitializationOptions is sent verbatim as the initialize request's
+	// initializationOptions. Servers that load a workspace before asking for
+	// their configuration (rust-analyzer) take their first settings from it.
+	InitializationOptions any `json:"initialization_options,omitempty"`
+
+	// BuildCommand and TestCommand replace the language's built-in run_build
+	// and run_tests commands: [binary, arg1, ...], where an argument "{path}"
+	// is replaced by the requested path (or the path is appended when no
+	// argument holds it and a path was given).
+	BuildCommand []string `json:"build_command,omitempty"`
+	TestCommand  []string `json:"test_command,omitempty"`
 }
 
 // Config is the top-level multi-server configuration.

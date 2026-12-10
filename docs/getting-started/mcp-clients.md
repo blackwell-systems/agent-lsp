@@ -160,6 +160,46 @@ The config file format is identical to `--config` (a `{"servers": [...]}` object
 the only difference is that `--config` replaces auto-detection while `--merge-config`
 extends it.
 
+### Server settings, build and test commands
+
+A server entry can also carry:
+
+| Field | Sent or used as |
+|-------|-----------------|
+| `settings` | The answer to the server's `workspace/configuration` requests, by section (`"rust-analyzer"`, or a dotted path such as `"rust-analyzer.check"`), and pushed once after `initialize` in `workspace/didChangeConfiguration`. |
+| `initialization_options` | The `initialize` request's `initializationOptions`, verbatim. Servers that load the project before asking for their settings (rust-analyzer) take their first settings from here. |
+| `build_command`, `test_command` | The command `run_build` / `run_tests` run for this language instead of the built-in one: `[binary, args...]`, with an argument `"{path}"` replaced by the requested path. |
+
+For example, rust-analyzer's `cargo check` and build scripts through a wrapper, with the build scripts in their own target directory:
+
+```json
+{
+  "servers": [
+    {
+      "language_id": "rust",
+      "extensions": ["rs"],
+      "command": ["rust-analyzer"],
+      "settings": {
+        "rust-analyzer": {
+          "check": { "overrideCommand": ["my-cargo", "check", "--workspace", "--all-targets", "--message-format=json"] },
+          "cargo": { "buildScripts": { "overrideCommand": ["my-cargo", "check", "--quiet", "--workspace", "--all-targets", "--message-format=json", "--target-dir", "target/rust-analyzer"] } }
+        }
+      },
+      "initialization_options": {
+        "check": { "overrideCommand": ["my-cargo", "check", "--workspace", "--all-targets", "--message-format=json"] },
+        "cargo": { "buildScripts": { "overrideCommand": ["my-cargo", "check", "--quiet", "--workspace", "--all-targets", "--message-format=json", "--target-dir", "target/rust-analyzer"] } }
+      },
+      "build_command": ["my-cargo", "build"],
+      "test_command": ["my-cargo", "test", "--message-format=json"]
+    }
+  ]
+}
+```
+
+### One server per workspace root
+
+Starting a language server for a workspace root (`start_lsp`, auto-init, `restart_lsp_server`) shuts down the server of the same binary that this agent-lsp was already running for that root. Servers on other roots are not touched.
+
 ## HTTP Mode (Remote / Docker)
 
 For remote deployments or shared servers, run agent-lsp in HTTP mode:

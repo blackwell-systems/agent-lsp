@@ -53,7 +53,7 @@ func HandleRunBuild(ctx context.Context, args map[string]any) (types.ToolResult,
 		lang = detectedLang
 	}
 
-	if _, ok := runners[lang]; !ok {
+	if _, ok := runnerFor(lang); !ok {
 		return types.ErrorResult(fmt.Sprintf("unsupported language: %s", lang)), nil
 	}
 
@@ -93,7 +93,7 @@ func HandleRunTests(ctx context.Context, args map[string]any) (types.ToolResult,
 		lang = detectedLang
 	}
 
-	if _, ok := runners[lang]; !ok {
+	if _, ok := runnerFor(lang); !ok {
 		return types.ErrorResult(fmt.Sprintf("unsupported language: %s", lang)), nil
 	}
 
@@ -135,7 +135,7 @@ func HandleGetTestsForFile(ctx context.Context, args map[string]any) (types.Tool
 // RunBuild executes the language's build command in the given root directory
 // and parses output into structured BuildErrors.
 func RunBuild(ctx context.Context, root, lang, path string) (BuildResult, error) {
-	runner, ok := runners[lang]
+	runner, ok := runnerFor(lang)
 	if !ok {
 		return BuildResult{}, fmt.Errorf("unsupported language: %s", lang)
 	}
@@ -176,7 +176,7 @@ func RunBuild(ctx context.Context, root, lang, path string) (BuildResult, error)
 // RunTests executes the language's test command in the given root directory
 // and parses output into structured TestFailures.
 func RunTests(ctx context.Context, root, lang, path string) (TestResult, error) {
-	runner, ok := runners[lang]
+	runner, ok := runnerFor(lang)
 	if !ok {
 		return TestResult{}, fmt.Errorf("unsupported language: %s", lang)
 	}
