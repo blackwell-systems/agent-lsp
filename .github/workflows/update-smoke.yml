@@ -56,8 +56,14 @@ jobs:
             mkdir -p "$2"
             gh release download "$1" --repo "$GITHUB_REPOSITORY" --pattern "$ASSET" --dir "$2"
             case "$ASSET" in
-              *.zip) unzip -o -q "$2/$ASSET" "$BIN" -d "$2" ;;
-              *)     tar -xzf "$2/$ASSET" -C "$2" "$BIN" ;;
+              *.zip)
+                # Windows runner images do not always ship unzip.
+                if command -v unzip >/dev/null 2>&1; then
+                  unzip -o -q "$2/$ASSET" "$BIN" -d "$2"
+                else
+                  powershell -NoProfile -Command "Expand-Archive -Force -LiteralPath '$2/$ASSET' -DestinationPath '$2'"
+                fi ;;
+              *) tar -xzf "$2/$ASSET" -C "$2" "$BIN" ;;
             esac
           }
           # The updater queries the GitHub API without a token, which shared
