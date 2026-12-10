@@ -156,6 +156,12 @@ type LSPClient struct {
 	// workspace root (set during Initialize)
 	rootDir string
 
+	// settings answers workspace/configuration by section and initOptions is
+	// sent as initializationOptions; both come from the server's config entry
+	// (SetServerSettings) and are read-only once the client starts.
+	settings    map[string]any
+	initOptions any
+
 	mu          sync.Mutex // guards cmd, initialized, socketConn, and other state
 	writeMu     sync.Mutex // guards stdin writes only; separate from mu to prevent deadlock on pipe backpressure
 	cmd         *exec.Cmd
@@ -294,6 +300,15 @@ func NewLSPClient(serverPath string, serverArgs []string) *LSPClient {
 	c.nextID.Store(0)
 	c.progressCond = sync.NewCond(&c.progressMu)
 	return c
+}
+
+// SetServerSettings gives the client the settings it answers the server's
+// workspace/configuration requests with (keyed by section, e.g.
+// {"rust-analyzer": {...}}) and the initializationOptions it sends at
+// initialize. Call before Initialize.
+func (c *LSPClient) SetServerSettings(settings map[string]any, initOptions any) {
+	c.settings = settings
+	c.initOptions = initOptions
 }
 
 // NewDaemonClient creates an LSPClient connected to an existing daemon broker
@@ -671,11 +686,7 @@ func (c *LSPClient) dispatch(raw []byte) {
 			}
 			results := make([]any, len(p.Items))
 			for i, item := range p.Items {
-				if cfg, ok := serverSectionDefaults[item.Section]; ok {
-					results[i] = cfg
-				} else {
-					results[i] = map[string]any{}
-				}
+				results[i] = c.configurationSection(item.Section)
 			}
 			c.sendResponse(msg.ID, results)
 		}
@@ -745,6 +756,73 @@ func (c *LSPClient) dispatch(raw []byte) {
 			c.sendResponse(msg.ID, nil)
 		}
 	}
+}
+
+// configurationSection answers one workspace/configuration item: the
+// configured settings at section (a dotted path into them; "" is all of
+// them), laid over agent-lsp's own default for that section, or the default
+// alone, or {} ("use defaults").
+func (c *LSPClient) configurationSection(section string) any {
+	def, hasDefault := serverSectionDefaults[section]
+	if v, ok := settingsAt(c.settings, section); ok {
+		if hasDefault {
+			return mergeSettings(def, v)
+		}
+		return v
+	}
+	if hasDefault {
+		return def
+	}
+	return map[string]any{}
+}
+
+// settingsAt walks a dotted section ("rust-analyzer.check") into settings.
+// The empty section is the whole object (when there is one).
+func settingsAt(settings map[string]any, section string) (any, bool) {
+	if len(settings) == 0 {
+		return nil, false
+	}
+	if section == "" {
+		return settings, true
+	}
+	// A key may itself hold dots ("rust-analyzer.check" written flat):
+	// it wins over the nested path.
+	if v, ok := settings[section]; ok {
+		return v, true
+	}
+	var cur any = settings
+	for _, part := range strings.Split(section, ".") {
+		m, ok := cur.(map[string]any)
+		if !ok {
+			return nil, false
+		}
+		if cur, ok = m[part]; !ok {
+			return nil, false
+		}
+	}
+	return cur, true
+}
+
+// mergeSettings lays over onto base: objects merge key by key (recursively),
+// anything else in over replaces base. Neither argument is modified.
+func mergeSettings(base, over any) any {
+	bm, bok := base.(map[string]any)
+	om, ook := over.(map[string]any)
+	if !bok || !ook {
+		return over
+	}
+	out := make(map[string]any, len(bm)+len(om))
+	for k, v := range bm {
+		out[k] = v
+	}
+	for k, v := range om {
+		if prev, ok := out[k]; ok {
+			out[k] = mergeSettings(prev, v)
+		} else {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 // serverSectionDefaults answers workspace/configuration for sections whose
@@ -1465,6 +1543,15 @@ func (c *LSPClient) Initialize(ctx context.Context, rootDir string) error {
 		}
 	}
 
+	// Configured initializationOptions go over the built-in ones above.
+	if c.initOptions != nil {
+		if builtin, ok := initParams["initializationOptions"]; ok {
+			initParams["initializationOptions"] = mergeSettings(builtin, c.initOptions)
+		} else {
+			initParams["initializationOptions"] = c.initOptions
+		}
+	}
+
 	result, err := c.sendRequest(ctx, "initialize", initParams)
 	if err != nil {
 		return fmt.Errorf("initialize request: %w", err)
@@ -1548,14 +1635,26 @@ func (c *LSPClient) Initialize(ctx context.Context, rootDir string) error {
 		return err
 	}
 
+	// Configured settings are also pushed once, as editors do on start, for
+	// servers that read them from didChangeConfiguration rather than asking
+	// with workspace/configuration. (jdtls gets its own below when none are
+	// configured.)
+	if len(c.settings) > 0 {
+		_ = c.sendNotification("workspace/didChangeConfiguration", map[string]any{
+			"settings": c.settings,
+		})
+	}
+
 	// jdtls requires workspace/didChangeConfiguration after initialized to
 	// trigger the Gradle/Maven project import. VS Code sends this automatically.
 	if c.isJDTLS() {
-		_ = c.sendNotification("workspace/didChangeConfiguration", map[string]any{
-			"settings": map[string]any{
-				"java": map[string]any{},
-			},
-		})
+		if len(c.settings) == 0 {
+			_ = c.sendNotification("workspace/didChangeConfiguration", map[string]any{
+				"settings": map[string]any{
+					"java": map[string]any{},
+				},
+			})
+		}
 		// jdtls builds its classpath model during Gradle/Maven import. Files
 		// opened before the import completes aren't associated with the project.
 		// Wait for the import to finish, then reopen all documents so jdtls

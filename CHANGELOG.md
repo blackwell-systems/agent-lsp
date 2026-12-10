@@ -3,6 +3,15 @@
 All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, Semantic Versioning.
 
+## [Unreleased]
+
+### Added
+- **Per-server settings in the config file**: a server entry in `--config` / `--merge-config` takes `settings` (the answer to the server's `workspace/configuration` requests, by section or dotted path, also pushed once in `workspace/didChangeConfiguration`) and `initialization_options` (sent verbatim at `initialize`, over the built-in ones for gopls and jdtls). Until now agent-lsp answered every configuration request with `{}` (Metals aside), so a server's settings could not be changed at all; rust-analyzer's `check.overrideCommand` and `cargo.buildScripts.overrideCommand`, for example, now can be.
+- **`build_command` and `test_command` per server**: replace the command `run_build` / `run_tests` run for that language (`"{path}"` is replaced by the requested path).
+
+### Fixed
+- **Re-rooting with `start_lsp` left the previous servers running**: `start_lsp` without `language_id` (StartAll) replaced its clients without shutting them down, so each re-root kept another server process with its whole workspace in memory (rust-analyzer: 1-2 GB each) until agent-lsp exited. StartAll now shuts down the clients it replaces.
+
 ## [0.25.0] - 2026-12-04
 
 ### Added

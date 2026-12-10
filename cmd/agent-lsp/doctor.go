@@ -100,6 +100,7 @@ func probeServer(entry config.ServerEntry) DoctorResult {
 	}
 
 	client := lsp.NewLSPClient(entry.Command[0], entry.Command[1:])
+	client.SetServerSettings(entry.Settings, entry.InitializationOptions)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

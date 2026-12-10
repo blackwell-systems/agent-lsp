@@ -24,6 +24,7 @@ import (
 	"github.com/blackwell-systems/agent-lsp/internal/extensions"
 	"github.com/blackwell-systems/agent-lsp/internal/logging"
 	"github.com/blackwell-systems/agent-lsp/internal/lsp"
+	"github.com/blackwell-systems/agent-lsp/internal/tools"
 )
 
 const gracefulShutdownTimeout = 5 * time.Second
@@ -131,6 +132,8 @@ func main() {
 			if err := registry.Activate(langID); err != nil {
 				logging.Log(logging.LevelWarning, fmt.Sprintf("failed to activate extension for %s: %v", langID, err))
 			}
+			// run_build / run_tests commands configured for this language.
+			tools.SetRunCommands(lsp.LanguageIDForEntry(entry), entry.BuildCommand, entry.TestCommand)
 		}
 		// For start_lsp restart in multi-server mode: use first server's command.
 		if len(parsed.Config.Servers) > 0 && len(parsed.Config.Servers[0].Command) > 0 {
