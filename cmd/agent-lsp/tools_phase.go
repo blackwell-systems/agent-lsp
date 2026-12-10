@@ -43,7 +43,8 @@ func registerPhaseTools(d toolDeps) {
 			OpenWorldHint:   boolPtr(false),
 		},
 	}, func(ctx context.Context, req *mcp.CallToolRequest, args ActivateSkillArgs) (*mcp.CallToolResult, any, error) {
-		if d.phaseTracker == nil {
+		tracker := d.phaseTrackers.forSession(sessionOf(req))
+		if tracker == nil {
 			return makeCallToolResult(types.ErrorResult("phase enforcement is not initialized")), nil, nil
 		}
 
@@ -52,11 +53,11 @@ func registerPhaseTools(d toolDeps) {
 			mode = phase.ModeBlock
 		}
 
-		if err := d.phaseTracker.ActivateSkill(args.SkillName, mode); err != nil {
+		if err := tracker.ActivateSkill(args.SkillName, mode); err != nil {
 			return makeCallToolResult(types.ErrorResult(err.Error())), nil, nil
 		}
 
-		status := d.phaseTracker.Status()
+		status := tracker.Status()
 		data, _ := json.Marshal(map[string]any{
 			"status":          "activated",
 			"skill":           status.SkillName,
@@ -80,11 +81,12 @@ func registerPhaseTools(d toolDeps) {
 			OpenWorldHint:   boolPtr(false),
 		},
 	}, func(ctx context.Context, req *mcp.CallToolRequest, args DeactivateSkillArgs) (*mcp.CallToolResult, any, error) {
-		if d.phaseTracker == nil {
+		tracker := d.phaseTrackers.forSession(sessionOf(req))
+		if tracker == nil {
 			return makeCallToolResult(types.ErrorResult("phase enforcement is not initialized")), nil, nil
 		}
 
-		d.phaseTracker.DeactivateSkill()
+		tracker.DeactivateSkill()
 		return makeCallToolResult(types.TextResult(`{"status":"deactivated"}`)), nil, nil
 	})
 
@@ -98,13 +100,14 @@ func registerPhaseTools(d toolDeps) {
 			OpenWorldHint:   boolPtr(false),
 		},
 	}, func(ctx context.Context, req *mcp.CallToolRequest, args GetSkillPhaseArgs) (*mcp.CallToolResult, any, error) {
-		if d.phaseTracker == nil {
+		tracker := d.phaseTrackers.forSession(sessionOf(req))
+		if tracker == nil {
 			return makeCallToolResult(types.ErrorResult("phase enforcement is not initialized")), nil, nil
 		}
 
-		status := d.phaseTracker.Status()
+		status := tracker.Status()
 		if !status.Active {
-			skills := d.phaseTracker.AvailableSkills()
+			skills := tracker.AvailableSkills()
 			data, _ := json.Marshal(map[string]any{
 				"active":           false,
 				"available_skills": skills,

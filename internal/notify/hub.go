@@ -28,6 +28,7 @@ type Hub struct {
 	mu        sync.RWMutex
 	sender    NotificationSender
 	stopFuncs []func()
+	wired     map[any]bool
 	closed    atomic.Bool
 }
 
@@ -43,6 +44,22 @@ func (h *Hub) SetSender(s NotificationSender) {
 	h.mu.Lock()
 	h.sender = s
 	h.mu.Unlock()
+}
+
+// MarkWired records that the channels for key (an LSP client) have been
+// subscribed. It returns true the first time for a key and false after, so
+// callers subscribe each client once.
+func (h *Hub) MarkWired(key any) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.wired[key] {
+		return false
+	}
+	if h.wired == nil {
+		h.wired = make(map[any]bool)
+	}
+	h.wired[key] = true
+	return true
 }
 
 // AddStopFunc registers a cleanup function that will be called on Close.

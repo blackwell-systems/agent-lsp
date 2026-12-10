@@ -35,7 +35,6 @@ import (
 	"github.com/blackwell-systems/agent-lsp/internal/logging"
 	"github.com/blackwell-systems/agent-lsp/internal/lsp"
 	"github.com/blackwell-systems/agent-lsp/internal/notify"
-	"github.com/blackwell-systems/agent-lsp/internal/phase"
 	"github.com/blackwell-systems/agent-lsp/internal/resources"
 	"github.com/blackwell-systems/agent-lsp/internal/session"
 	"github.com/blackwell-systems/agent-lsp/internal/tools"
@@ -43,26 +42,40 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// mcpSessionSender adapts *mcp.ServerSession to the logging.logSender interface,
-// which requires LogMessage(level, logger, message string) error. Called by
-// logging.SetServer once the client session sends notifications/initialized.
-type mcpSessionSender struct{ ss *mcp.ServerSession }
+// mcpSessionSender adapts the MCP server to the logging.logSender interface,
+// which requires LogMessage(level, logger, message string) error. Each message
+// goes to every connected session; ServerSession.Log drops it for sessions
+// that have not asked for logs or asked for a higher level. Over stdio that is
+// the one client. Over HTTP each client used to replace the previous one as
+// the only recipient, so earlier clients stopped receiving logs.
+type mcpSessionSender struct{ server *mcp.Server }
 
 func (s *mcpSessionSender) LogMessage(level, logger, message string) error {
-	// H4: LogMessage has no context parameter (interface constraint from
-	// logging.SetServer). context.Background() is intentional: log sends
-	// during shutdown may proceed after the main ctx is cancelled, which is
-	// acceptable for best-effort diagnostic output.
+	return broadcastLog(s.server, level, logger, message)
+}
+
+// broadcastLog sends one logging/message notification to every session.
+// context.Background() is intentional: log sends during shutdown may proceed
+// after the main ctx is cancelled, which is acceptable for best-effort
+// diagnostic output.
+func broadcastLog(server *mcp.Server, level, logger, message string) error {
 	data, err := json.Marshal(message)
 	if err != nil {
 		// Fallback: encode an error description rather than sending JSON null.
 		data, _ = json.Marshal(fmt.Sprintf("[marshal error: %v] %s", err, message))
 	}
-	return s.ss.Log(context.Background(), &mcp.LoggingMessageParams{
+	params := &mcp.LoggingMessageParams{
 		Level:  mcp.LoggingLevel(level),
 		Logger: logger,
 		Data:   json.RawMessage(data),
-	})
+	}
+	var firstErr error
+	for ss := range server.Sessions() {
+		if err := ss.Log(context.Background(), params); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
 }
 
 // clientState holds the current LSP client reference, guarded by a mutex.
@@ -160,7 +173,7 @@ func addToolWithPhaseCheck[T any](d toolDeps, tool *mcp.Tool, handler func(ctx c
 	}
 	toolName := tool.Name
 	mcp.AddTool(d.server, tool, func(ctx context.Context, req *mcp.CallToolRequest, args T) (*mcp.CallToolResult, any, error) {
-		if result := checkPhasePermission(d.phaseTracker, toolName); result != nil {
+		if result := checkPhasePermission(d.phaseTrackers.forSession(sessionOf(req)), toolName); result != nil {
 			return result, nil, nil
 		}
 		// Inject output format into context so EncodeResult picks it up.
@@ -328,7 +341,7 @@ type toolDeps struct {
 	serverPath                string
 	serverArgs                []string
 	auditLogger               *audit.Logger
-	phaseTracker              *phase.Tracker
+	phaseTrackers             *phaseTrackerSet
 	notifyHub                 *notify.Hub
 	outputFormat              string // "gcf" (default) or "json"; set via AGENT_LSP_OUTPUT_FORMAT
 }
@@ -410,16 +423,16 @@ func Run(ctx context.Context, resolver lsp.ClientResolver, registry *extensions.
 		Instructions: instructions,
 		// Wire MCP log notifications once the client session initializes.
 		InitializedHandler: func(_ context.Context, req *mcp.InitializedRequest) {
-			logging.SetServer(&mcpSessionSender{ss: req.Session})
+			logging.SetServer(&mcpSessionSender{server: server})
 			logging.MarkServerInitialized()
-			notifyHub.SetSender(&mcpNotifySender{ss: req.Session, server: server})
+			notifyHub.SetSender(&mcpNotifySender{server: server})
 			if c := cs.get(); c != nil {
 				wireNotificationsToClient(notifyHub, c)
 			}
 		},
 	})
 
-	phaseTracker := phase.NewTracker(phase.BuiltinSkills(), auditLogger)
+	phaseTrackers := newPhaseTrackerSet(server, auditLogger)
 
 	deps := toolDeps{
 		server:                    server,
@@ -430,7 +443,7 @@ func Run(ctx context.Context, resolver lsp.ClientResolver, registry *extensions.
 		serverPath:                serverPath,
 		serverArgs:                serverArgs,
 		auditLogger:               auditLogger,
-		phaseTracker:              phaseTracker,
+		phaseTrackers:             phaseTrackers,
 		notifyHub:                 notifyHub,
 		outputFormat:              outputFormat,
 	}
@@ -611,8 +624,13 @@ func RunHTTP(ctx context.Context, server *mcp.Server, addr string, token string)
 		Handler:           wrapped,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      60 * time.Second,
-		IdleTimeout:       120 * time.Second,
+		// No WriteTimeout. A tool call's response is written when the tool
+		// finishes, and builds, test runs and start_lsp with
+		// ready_timeout_seconds take minutes. A write deadline cut those
+		// responses off at 60 seconds while the tool kept running, so a
+		// rename could be applied with the client told it failed. The
+		// session's notification stream is also long-lived.
+		IdleTimeout: 120 * time.Second,
 	}
 	// Track connections that have not sent a request yet. http.Server.Shutdown
 	// waits for those until they are five seconds old, and clients open them

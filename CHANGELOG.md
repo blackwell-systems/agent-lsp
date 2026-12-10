@@ -3,6 +3,14 @@
 All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, Semantic Versioning.
 
+## [Unreleased]
+
+### Fixed
+- **HTTP mode: a tool call that ran longer than 60 seconds lost its result**: the HTTP server had a 60 second write deadline, and a tool call's response is written when the tool finishes. Slow builds, test runs and `start_lsp` with `ready_timeout_seconds` got a dropped connection while the tool kept running, so a rename could be applied with the client told it failed. The deadline is gone.
+- **HTTP mode: one client's skill phase enforcement applied to every client**: `activate_skill` set one phase tracker for the whole process, so another client's tool calls were checked, and in block mode refused, against a skill it never activated. Each session now has its own.
+- **HTTP mode: log notifications reached only the client that connected last**: each new session replaced the previous one as the only recipient. Logs now go to every session that asked for them, at the level it asked for.
+- **Notifications were sent several times over**: every session initialization and every `start_lsp` subscribed the current language server to the notification channels again, so diagnostic, health and readiness notifications were repeated once per subscription. Each server is now subscribed once.
+
 ## [0.26.2] - 2026-12-10
 
 ### Fixed

@@ -116,6 +116,11 @@ jobs:
       - name: Run daemon-path diagnostics test
         run: GOWORK=off go test -v -run "TestDaemonPathDiagnostics" ./test/ -timeout 10m
 
+      # HTTP transport: real MCP calls over streamable HTTP against gopls,
+      # with several sessions on one server.
+      - name: Run HTTP mode tests
+        run: GOWORK=off go test -v -run "^TestHTTPMode(ToolsAgainstGopls|Auth|StartupAuthGuards|BodyLimit|GracefulShutdown|ToolCallLongerThanWriteTimeout|SkillPhaseIsPerSession|LogNotificationsReachTheirSession)$" ./test/ -timeout 10m
+
   # Java (jdtls) — isolated job to avoid memory contention with other language servers.
   # jdtls cold-start requires sole access to runner memory; SIGTERM under multi-server
   # load indicates OOM kill. continue-on-error since jdtls download is external.

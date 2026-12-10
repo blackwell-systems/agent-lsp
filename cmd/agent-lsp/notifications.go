@@ -5,7 +5,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"time"
 
 	"github.com/blackwell-systems/agent-lsp/internal/lsp"
@@ -14,20 +13,16 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// mcpNotifySender implements notify.NotificationSender using a live MCP session.
+// mcpNotifySender implements notify.NotificationSender for every connected
+// MCP session.
 type mcpNotifySender struct {
-	ss     *mcp.ServerSession
 	server *mcp.Server
 }
 
-// SendLog emits a logging/message notification to the connected MCP client.
+// SendLog emits a logging/message notification to every session that asked
+// for logs at this level.
 func (s *mcpNotifySender) SendLog(level, logger, message string) error {
-	data, _ := json.Marshal(message)
-	return s.ss.Log(context.Background(), &mcp.LoggingMessageParams{
-		Level:  mcp.LoggingLevel(level),
-		Logger: logger,
-		Data:   json.RawMessage(data),
-	})
+	return broadcastLog(s.server, level, logger, message)
 }
 
 // SendResourceUpdated emits a resources/updated notification to subscribed clients.
@@ -46,7 +41,14 @@ func setupNotificationHub() *notify.Hub {
 // wireNotificationsToClient subscribes the notification hub to all channels
 // provided by the given LSP client: diagnostics, workspace readiness, health
 // monitoring, and file change staleness detection.
+//
+// Each client is wired once. This runs on every session initialization and
+// every start_lsp, and wiring a client again would subscribe it again, so
+// every diagnostic and health notification would be sent once per wiring.
 func wireNotificationsToClient(hub *notify.Hub, client *lsp.LSPClient) {
+	if client == nil || !hub.MarkWired(client) {
+		return
+	}
 	// Diagnostic notifications (debounced).
 	stopDiag := notify.SubscribeDiagnostics(hub, client)
 	hub.AddStopFunc(stopDiag)
