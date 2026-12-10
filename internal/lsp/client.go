@@ -530,6 +530,9 @@ func (c *LSPClient) start() error {
 			if tail := c.stderrSummary(); tail != "" {
 				exitErr = fmt.Errorf("%w; server stderr: %s", exitErr, tail)
 			}
+			if hint := startFailureHint(c.stderrText()); hint != "" {
+				exitErr = fmt.Errorf("%w. %s", exitErr, hint)
+			}
 		}
 		c.mu.Lock()
 		current := c.cmd == cmd
@@ -575,6 +578,26 @@ func (w stderrTail) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// stderrText returns everything kept of the server's stderr.
+func (c *LSPClient) stderrText() string {
+	c.stderrMu.Lock()
+	defer c.stderrMu.Unlock()
+	return string(c.stderrBuf)
+}
+
+// startFailureHint recognises server failures with a known fix and says what
+// to do, or returns "".
+func startFailureHint(stderr string) string {
+	switch {
+	case strings.Contains(stderr, "`rust-analyzer` is unavailable for the active toolchain"):
+		// The rust-analyzer on PATH is rustup's proxy and the component is not
+		// installed; rustup then falls back to the proxy itself and stops
+		// with "infinite recursion detected".
+		return "rust-analyzer is not installed for the active Rust toolchain (the rust-analyzer on PATH is rustup's proxy); install it with: rustup component add rust-analyzer"
+	}
+	return ""
+}
+
 // stderrSummary returns the last lines the server wrote to stderr, at most
 // about 800 bytes, on one line, for an error message.
 func (c *LSPClient) stderrSummary() string {
@@ -595,6 +618,20 @@ func (c *LSPClient) stderrSummary() string {
 			break
 		}
 	}
+	// Drop repeated lines, keeping the last occurrence of each: a server that
+	// loops (rustup's proxy falling back to itself, #91) prints the same two
+	// lines over and over, which would crowd out the line that explains it.
+	seen := make(map[string]bool, len(lines))
+	var unique []string
+	for i := len(lines) - 1; i >= 0; i-- {
+		t := strings.TrimSpace(lines[i])
+		if t == "" || seen[t] {
+			continue
+		}
+		seen[t] = true
+		unique = append([]string{t}, unique...)
+	}
+	lines = unique
 	if len(lines) > 6 {
 		lines = lines[len(lines)-6:]
 	}
