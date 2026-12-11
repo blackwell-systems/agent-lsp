@@ -684,7 +684,7 @@ func (l *Logger) writeLoop() {
 }
 ```
 
-Tool handlers have zero-latency audit logging; they never wait for disk I/O. The `done` channel provides a clean shutdown signal: `Close()` closes `ch`, waits on `<-done`, then closes the file. Audit logging is on by default: with no `--audit-log` flag and no `AGENT_LSP_AUDIT_LOG` env var, `audit.ResolvePath` falls back to `~/.agent-lsp/audit.jsonl`. `NewLogger` returns a no-op logger (discards all records) only when the resolved path is empty, which happens when the home directory cannot be determined.
+Tool handlers have zero-latency audit logging; they never wait for disk I/O. The `done` channel provides a clean shutdown signal: `Close()` closes `ch`, waits on `<-done`, then closes the file. Audit logging is on by default: with no `--audit-log` flag and no `AGENT_LSP_AUDIT_LOG` env var, `audit.ResolvePath` falls back to `~/.agent-lsp/audit.jsonl`. `NewLogger` returns a no-op logger (discards all records) when the resolved path is empty: logging turned off with `off`, or no home directory. A log that cannot be created also leaves a no-op logger, with a warning, instead of stopping startup.
 
 **4. Progress Token Coordination (sync.Cond)**
 
@@ -765,11 +765,11 @@ The audit subsystem (`internal/audit/`) writes a structured log of every tool in
 
 The audit log path is resolved in priority order:
 
-1. `--audit-log <path>` flag
-2. `AGENT_LSP_AUDIT_LOG` environment variable
+1. `--audit-log <path>` flag (`off` disables)
+2. `AGENT_LSP_AUDIT_LOG` environment variable (`off`, or set but empty, disables)
 3. `~/.agent-lsp/audit.jsonl` (default)
 
-If the resolved path is empty (no flag, no env var, and `$HOME` is unset), the logger runs in no-op mode: all `Log` calls are discarded with zero overhead.
+If the resolved path is empty (logging turned off, or `$HOME` cannot be determined), the logger runs in no-op mode: all `Log` calls are discarded with zero overhead. If the log cannot be created, `NewLoggerOrNoop` returns a no-op logger and the error, which agent-lsp logs as a warning before starting normally.
 
 ### Record structure
 

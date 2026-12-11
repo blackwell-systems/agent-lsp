@@ -171,3 +171,54 @@ func TestTruncate(t *testing.T) {
 		t.Error("Truncate should not modify short strings")
 	}
 }
+
+// TestResolvePathDisabled covers turning the audit log off (#92): "off" in
+// the flag or the environment, or the variable set but empty.
+func TestResolvePathDisabled(t *testing.T) {
+	t.Setenv("AGENT_LSP_AUDIT_LOG", "/env/audit.jsonl")
+	if got := ResolvePath("off"); got != "" {
+		t.Errorf(`ResolvePath("off") = %q, want "" (disabled)`, got)
+	}
+	for _, v := range []string{"", "off", "OFF"} {
+		t.Setenv("AGENT_LSP_AUDIT_LOG", v)
+		if got := ResolvePath(""); got != "" {
+			t.Errorf("AGENT_LSP_AUDIT_LOG=%q: ResolvePath = %q, want \"\" (disabled)", v, got)
+		}
+	}
+}
+
+// TestResolvePathUnsetUsesHome keeps the default when the variable is not set
+// at all.
+func TestResolvePathUnsetUsesHome(t *testing.T) {
+	t.Setenv("AGENT_LSP_AUDIT_LOG", "x")
+	os.Unsetenv("AGENT_LSP_AUDIT_LOG")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	if got, want := ResolvePath(""), filepath.Join(home, ".agent-lsp", "audit.jsonl"); got != want {
+		t.Errorf("ResolvePath = %q, want %q", got, want)
+	}
+}
+
+// TestNewLoggerOrNoop_UnwritablePathStillGivesALogger is #92: with HOME=/ (a
+// FreeBSD service running as nobody) the log cannot be created, and agent-lsp
+// must start anyway, with logging off and a warning.
+func TestNewLoggerOrNoop_UnwritablePathStillGivesALogger(t *testing.T) {
+	// A regular file where a directory is needed fails on every platform,
+	// whatever the user's permissions.
+	blocker := filepath.Join(t.TempDir(), "not-a-dir")
+	if err := os.WriteFile(blocker, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	logger, err := NewLoggerOrNoop(filepath.Join(blocker, "audit.jsonl"), 16)
+	if err == nil {
+		t.Fatal("want the open error reported for a warning")
+	}
+	if logger == nil {
+		t.Fatal("want a no-op logger, got nil")
+	}
+	logger.Log(Record{Tool: "test"})
+	if err := logger.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+}

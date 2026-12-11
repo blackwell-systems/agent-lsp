@@ -215,7 +215,7 @@ For full enforcement of external tools, the agent must self-enforce based on the
 
 ## Audit Trail
 
-Phase events are logged to the JSONL audit trail. Audit logging is on by default, writing to `~/.agent-lsp/audit.jsonl` (override with `--audit-log` or `AGENT_LSP_AUDIT_LOG`):
+Phase events are logged to the JSONL audit trail. Audit logging is on by default, writing to `~/.agent-lsp/audit.jsonl` (override with `--audit-log` or `AGENT_LSP_AUDIT_LOG`; `off` turns it off):
 
 | Event | Logged when |
 |-------|-------------|

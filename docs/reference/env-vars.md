@@ -40,4 +40,4 @@ agent-lsp detects installed JDKs to fill in jdtls's `java.configuration.runtimes
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `LOG_LEVEL` | `info` | Log level: `debug`, `info`, `notice`, `warning`, `error`, `critical`, `alert`, `emergency`. An unrecognized value prints a warning and keeps `info`. Also configurable at runtime via the `set_log_level` tool. |
-| `AGENT_LSP_AUDIT_LOG` | `~/.agent-lsp/audit.jsonl` | Path of the JSONL audit log of tool calls. Audit logging is always on; this variable (or the `--audit-log` flag, which takes precedence) only changes where it is written. Useful for debugging and performance analysis. |
+| `AGENT_LSP_AUDIT_LOG` | `~/.agent-lsp/audit.jsonl` | Path of the JSONL audit log of tool calls (the `--audit-log` flag takes precedence). Set it to `off`, or set it to an empty value, to turn audit logging off. If the log cannot be created (for example a service running with `HOME=/`), agent-lsp starts anyway with audit logging off and logs a warning. Useful for debugging and performance analysis. |

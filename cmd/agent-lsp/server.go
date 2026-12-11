@@ -381,9 +381,9 @@ func Run(ctx context.Context, resolver lsp.ClientResolver, registry *extensions.
 	clientForFileWithAutoInit := newClientForFileWithAutoInit(ctx, resolver, cs, &initMu)
 	sessionMgr := session.NewSessionManager(&csResolver{cs: cs, delegate: resolver})
 
-	auditLogger, err := audit.NewLogger(audit.ResolvePath(auditLogPath), 256)
+	auditLogger, err := audit.NewLoggerOrNoop(audit.ResolvePath(auditLogPath), 256)
 	if err != nil {
-		return fmt.Errorf("audit logger: %w", err)
+		logging.Log(logging.LevelWarning, fmt.Sprintf("audit log disabled: %v. Set AGENT_LSP_AUDIT_LOG (or --audit-log) to a writable path, or to off.", err))
 	}
 	defer auditLogger.Close()
 

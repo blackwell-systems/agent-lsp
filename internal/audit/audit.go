@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/blackwell-systems/agent-lsp/internal/logging"
@@ -86,6 +87,19 @@ func NewLogger(path string, bufSize int) (*Logger, error) {
 	return l, nil
 }
 
+// NewLoggerOrNoop is NewLogger, except that a log that cannot be opened
+// gives a no-op logger instead of no logger, along with the error so the
+// caller can warn. The audit log is a record, not a requirement: failing to
+// create it (a service run with HOME=/, a read-only home) used to stop
+// agent-lsp from starting at all.
+func NewLoggerOrNoop(path string, bufSize int) (*Logger, error) {
+	l, err := NewLogger(path, bufSize)
+	if err != nil {
+		return &Logger{noop: true}, err
+	}
+	return l, nil
+}
+
 // writeLoop drains the channel and writes records to the file.
 func (l *Logger) writeLoop() {
 	defer close(l.done)
@@ -124,18 +138,32 @@ func (l *Logger) Close() error {
 // keeps the function deterministic under test).
 var mu sync.Mutex
 
-// ResolvePath returns the audit log file path. Priority:
-// 1. flagValue (from --audit-log flag)
-// 2. AGENT_LSP_AUDIT_LOG environment variable
-// 3. ~/.agent-lsp/audit.jsonl
+// Disabled is the --audit-log / AGENT_LSP_AUDIT_LOG value that turns audit
+// logging off.
+const Disabled = "off"
+
+// ResolvePath returns the audit log file path, or "" when audit logging is
+// off. Priority:
+//  1. flagValue (from --audit-log flag); "off" disables
+//  2. AGENT_LSP_AUDIT_LOG environment variable; "off", or set but empty,
+//     disables
+//  3. ~/.agent-lsp/audit.jsonl
 func ResolvePath(flagValue string) string {
 	mu.Lock()
 	defer mu.Unlock()
 
 	if flagValue != "" {
+		if strings.EqualFold(flagValue, Disabled) {
+			return ""
+		}
 		return flagValue
 	}
-	if ev := os.Getenv("AGENT_LSP_AUDIT_LOG"); ev != "" {
+	// LookupEnv, not Getenv: AGENT_LSP_AUDIT_LOG= (set, empty) turns the
+	// log off, which is the only way some service managers can express it.
+	if ev, ok := os.LookupEnv("AGENT_LSP_AUDIT_LOG"); ok {
+		if ev == "" || strings.EqualFold(ev, Disabled) {
+			return ""
+		}
 		return ev
 	}
 	home, err := os.UserHomeDir()

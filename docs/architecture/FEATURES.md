@@ -1331,7 +1331,7 @@ type Extension interface {
 | `AGENT_LSP_TOKEN` (env) | — | Bearer token for auth; required in HTTP mode unless `--no-auth` is passed |
 | `--no-auth` | off | Run HTTP mode without a token (warns on start); only allowed with a loopback bind address |
 
-| `--audit-log PATH` | `~/.agent-lsp/audit.jsonl` | JSONL audit log path (or `AGENT_LSP_AUDIT_LOG` env var); audit logging is on by default |
+| `--audit-log PATH` | `~/.agent-lsp/audit.jsonl` | JSONL audit log path (or `AGENT_LSP_AUDIT_LOG` env var); audit logging is on by default; `off` turns it off |
 
 Auth token must be set via environment variable — not `--token` flag — to avoid credential exposure in the process list.
 
@@ -1410,7 +1410,7 @@ locs, err := client.GetDefinition(ctx, fileURI, lsp.Position{Line: 10, Character
 ## Audit Trail
 
 - **JSONL logging** for mutating operations: `apply_edit`, `rename_symbol`, `commit_session`
-- **On by default:** writes to `~/.agent-lsp/audit.jsonl`; override with the `--audit-log /path/to/file.jsonl` flag or `AGENT_LSP_AUDIT_LOG` env var (`audit.ResolvePath`)
+- **On by default:** writes to `~/.agent-lsp/audit.jsonl`; override with the `--audit-log /path/to/file.jsonl` flag or `AGENT_LSP_AUDIT_LOG` env var (`audit.ResolvePath`). `off` (or an empty `AGENT_LSP_AUDIT_LOG`) turns it off, and a log that cannot be created turns it off with a warning rather than stopping agent-lsp
 - **Non-blocking:** channel-buffered writer; tool handlers never block on I/O
 - **Record fields:** timestamp, files touched, edit summary, pre/post diagnostic state, `net_delta`
 - **Implementation:** `internal/audit/audit.go`

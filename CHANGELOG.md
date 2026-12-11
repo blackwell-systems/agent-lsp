@@ -5,6 +5,12 @@ The format is based on Keep a Changelog, Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+- **Audit logging can be turned off** ([#92](https://github.com/blackwell-systems/agent-lsp/issues/92)): `AGENT_LSP_AUDIT_LOG=off` (or the variable set but empty) or `--audit-log off`. Reported by [@scfarley](https://github.com/scfarley).
+
+### Fixed
+- **agent-lsp no longer exits when its audit log cannot be created** ([#92](https://github.com/blackwell-systems/agent-lsp/issues/92)): a service started with `HOME=/` (llama-server as `nobody` on FreeBSD) could not create `~/.agent-lsp/`, and agent-lsp stopped before serving any tools. It now starts with audit logging off and logs a warning saying how to point the log somewhere writable.
+
 ### Changed
 - **Windows runs in CI.** A Windows job now runs the unit suite and the Go language test through the built binary on every change.
 - **Windows paths from language servers come back in native form** (`C:\foo\bar`), matching paths agent-lsp builds itself. `rename_symbol`'s check for files a rename missed now recognises the files it did rename on Windows.
