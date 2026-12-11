@@ -224,7 +224,11 @@ func getMultilangBinary(t *testing.T) string {
 			return
 		}
 		multilangBinaryDir = tmp
-		p := filepath.Join(tmp, "agent-lsp")
+		name := "agent-lsp"
+		if runtime.GOOS == "windows" {
+			name += ".exe" // Windows runs only names with a PATHEXT extension
+		}
+		p := filepath.Join(tmp, name)
 		// test/multi_lang_test.go → test/ → repo root (two levels up)
 		_, filename, _, ok := runtime.Caller(0)
 		if !ok {
