@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, Semantic Versioning.
 
-## [Unreleased]
+## [0.27.1] - 2026-12-11
 
 ### Added
 - **Audit logging can be turned off** ([#92](https://github.com/blackwell-systems/agent-lsp/issues/92)): `AGENT_LSP_AUDIT_LOG=off` (or the variable set but empty) or `--audit-log off`. Reported by [@scfarley](https://github.com/scfarley).
