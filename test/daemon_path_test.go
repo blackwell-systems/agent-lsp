@@ -97,7 +97,11 @@ func stopDaemons(home string) {
 			PID int `json:"pid"`
 		}
 		if json.Unmarshal(data, &info) == nil && info.PID > 0 {
-			_ = syscall.Kill(info.PID, syscall.SIGTERM)
+			// SIGTERM lets the broker stop its server; Windows has no
+			// SIGTERM, so it is killed there.
+			if p, err := os.FindProcess(info.PID); err == nil && p.Signal(syscall.SIGTERM) != nil {
+				_ = p.Kill()
+			}
 		}
 	}
 }

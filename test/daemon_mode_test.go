@@ -1,3 +1,5 @@
+//go:build !windows
+
 package main_test
 
 // End-to-end tests for daemon mode: start_lsp with language_id for Python,

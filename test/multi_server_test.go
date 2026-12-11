@@ -1,3 +1,5 @@
+//go:build !windows
+
 package main_test
 
 // End-to-end tests for multi-server mode: one agent-lsp process routing to

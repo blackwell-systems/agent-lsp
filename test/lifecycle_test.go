@@ -1,3 +1,5 @@
+//go:build !windows
+
 package main_test
 
 // lifecycle_test.go drives agent-lsp end to end through the language server

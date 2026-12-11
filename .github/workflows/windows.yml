@@ -1,0 +1,46 @@
+name: Windows
+
+# Windows has its own code paths (process handling, paths, daemon stop,
+# update's executable replacement), so the unit suite and a real language
+# server run there too. The end-to-end suites built on Unix process tools
+# (ps, signals, process groups) are excluded by build tag.
+
+on:
+  push:
+    branches: [main, ci-windows]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      GOWORK: "off"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: 'go.mod'
+          cache: true
+
+      - name: Build
+        run: go build ./...
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Install gopls
+        run: go install golang.org/x/tools/gopls@v0.24.0
+
+      - name: Unit tests
+        run: go test ./internal/... ./cmd/... ./pkg/...
+
+      # A real server through the built binary: the Go row of the language
+      # matrix (start, symbols, navigation, diagnostics, edits).
+      - name: Go language test
+        run: go test -v -run "TestMultiLanguage/^Go$" ./test/ -timeout 15m
