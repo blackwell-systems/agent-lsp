@@ -45,7 +45,7 @@ func TestAutodetect_PythonServerOrder(t *testing.T) {
 			if e == nil {
 				t.Fatal("no Python server detected")
 			}
-			want := append([]string{filepath.Join(dir, c.want[0])}, c.want[1:]...)
+			want := append([]string{filepath.Join(dir, fakeExe(c.want[0]))}, c.want[1:]...)
 			if !reflect.DeepEqual(e.Command, want) {
 				t.Fatalf("command = %v, want %v", e.Command, want)
 			}

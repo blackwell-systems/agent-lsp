@@ -356,12 +356,16 @@ func TestServerManager_StartForLanguage_CaseInsensitive(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
 	defer cancel()
+	// The root before the Shutdown cleanup, so a server that did start
+	// (gopls on PATH) is stopped before its root is removed.
+	root := t.TempDir()
+	t.Cleanup(func() { _ = m.Shutdown(context.Background()) })
 
 	// Try with different cases (will fail due to fake server, but tests routing)
 	cases := []string{"go", "Go", "GO", "gO"}
 
 	for _, lang := range cases {
-		_, err := m.StartForLanguage(ctx, t.TempDir(), lang)
+		_, err := m.StartForLanguage(ctx, root, lang)
 		// We expect errors because gopls doesn't exist, but NOT "no server configured"
 		if err != nil && strings.Contains(err.Error(), "no server configured") {
 			t.Errorf("StartForLanguage(%q): got 'no server configured', should match case-insensitively", lang)

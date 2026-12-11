@@ -3,7 +3,6 @@ package config
 import (
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"testing"
 )
 
@@ -11,11 +10,7 @@ import (
 // every platform, returning the directory and the binary name.
 func fakeLispBinary(t *testing.T) (string, string) {
 	t.Helper()
-	name := "cl-lsp"
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-	}
-	return fakeBinaries(t, name), name
+	return fakeBinaries(t, "cl-lsp"), fakeExe("cl-lsp")
 }
 
 // Common Lisp is detected from cl-lsp on PATH, like every other server.

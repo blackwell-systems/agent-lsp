@@ -5,19 +5,24 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strings"
 	"testing"
 )
+
+// fakeExe is the file name of a fake executable: exec.LookPath on Windows
+// finds only names with a PATHEXT extension.
+func fakeExe(name string) string {
+	if runtime.GOOS == "windows" && !strings.HasSuffix(name, ".exe") {
+		return name + ".exe"
+	}
+	return name
+}
 
 func fakeBinaries(t *testing.T, names ...string) string {
 	t.Helper()
 	dir := t.TempDir()
 	for _, n := range names {
-		// exec.LookPath on Windows finds only names with a PATHEXT
-		// extension.
-		if runtime.GOOS == "windows" {
-			n += ".exe"
-		}
-		if err := os.WriteFile(filepath.Join(dir, n), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, fakeExe(n)), []byte("#!/bin/sh\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -46,14 +51,14 @@ func TestAutodetect_SQLPrefersPostgresLanguageServer(t *testing.T) {
 	if e == nil {
 		t.Fatal("no sql server detected")
 	}
-	if want := []string{filepath.Join(dir, "postgres-language-server"), "lsp-proxy"}; !reflect.DeepEqual(e.Command, want) {
+	if want := []string{filepath.Join(dir, fakeExe("postgres-language-server")), "lsp-proxy"}; !reflect.DeepEqual(e.Command, want) {
 		t.Fatalf("command = %v, want %v", e.Command, want)
 	}
 
 	dir = fakeBinaries(t, "sqls")
 	t.Setenv("PATH", dir)
 	e = sqlEntry(t)
-	if e == nil || !reflect.DeepEqual(e.Command, []string{filepath.Join(dir, "sqls")}) {
+	if e == nil || !reflect.DeepEqual(e.Command, []string{filepath.Join(dir, fakeExe("sqls"))}) {
 		t.Fatalf("fallback entry = %+v, want sqls", e)
 	}
 
