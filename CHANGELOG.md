@@ -3,6 +3,14 @@
 All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, Semantic Versioning.
 
+## [Unreleased]
+
+### Changed
+- **Windows runs in CI.** A Windows job now runs the unit suite and the Go language test through the built binary on every change.
+- **Windows paths from language servers come back in native form** (`C:\foo\bar`), matching paths agent-lsp builds itself. `rename_symbol`'s check for files a rename missed now recognises the files it did rename on Windows.
+- **File-change notifications and resource URIs handle Windows paths.** Watched-file events are sent as proper `file:///C:/...` URIs, and `lsp-hover://`, `lsp-completions://` and `lsp-diagnostics://` resources accept Windows drive paths.
+- **Checkouts use LF line endings on every platform** (`.gitattributes`).
+
 ## [0.27.0] - 2026-12-10
 
 A hardening release. Four new end-to-end test suites drive the real binary through HTTP mode, daemon mode, multi-server mode and the language server lifecycle (start, crash, restart, re-root, external edits, shutdown), and now run in CI. The changes below come from what they exercised.
