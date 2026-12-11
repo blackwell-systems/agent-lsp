@@ -64,7 +64,7 @@ func computeDelta(before, after *audit.DiagnosticState) *audit.DiagnosticDelta {
 
 // fileToURI converts a file path to a file:// URI.
 func fileToURI(path string) string {
-	return "file://" + path
+	return lsp.PathToFileURI(path)
 }
 
 // extractFilesFromWorkspaceEdit pulls affected file paths from a workspace_edit arg.

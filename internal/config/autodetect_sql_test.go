@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 )
 
@@ -11,6 +12,11 @@ func fakeBinaries(t *testing.T, names ...string) string {
 	t.Helper()
 	dir := t.TempDir()
 	for _, n := range names {
+		// exec.LookPath on Windows finds only names with a PATHEXT
+		// extension.
+		if runtime.GOOS == "windows" {
+			n += ".exe"
+		}
 		if err := os.WriteFile(filepath.Join(dir, n), []byte("#!/bin/sh\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}

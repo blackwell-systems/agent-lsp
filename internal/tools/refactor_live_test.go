@@ -120,7 +120,10 @@ func TestHandleExecuteCommand_InteractiveCommandPointsToRefactor(t *testing.T) {
 	if gopls == "" {
 		t.Skip("gopls not found")
 	}
-	dir := t.TempDir()
+	// The long form of the temp dir: on Windows it is an 8.3 short path
+	// (RUNNER~1), which gopls resolves to the long one, finding no view
+	// for the short-path URI.
+	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	_ = os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module x\n\ngo 1.21\n"), 0644)
 	src := filepath.Join(dir, "main.go")
 	_ = os.WriteFile(src, []byte(refactorFixture), 0644)

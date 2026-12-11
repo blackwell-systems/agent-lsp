@@ -1,0 +1,4 @@
+# Check out with LF everywhere, Windows included: tests read source files
+# (test/lang_configs_test.go, fixtures) and compare exact text, and Go
+# tooling expects LF.
+* text=auto eol=lf

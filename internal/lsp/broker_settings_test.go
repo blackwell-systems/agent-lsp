@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 )
 
@@ -18,7 +19,8 @@ func TestBrokerSettings_RoundTrip(t *testing.T) {
 	if err != nil || path == "" {
 		t.Fatalf("write: %q %v", path, err)
 	}
-	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+	// Windows has no Unix permission bits to check.
+	if info, err := os.Stat(path); err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
 		t.Fatalf("settings file must be private: %v %v", info.Mode().Perm(), err)
 	}
 	if filepath.Dir(path) != DaemonDir(root, "python") {

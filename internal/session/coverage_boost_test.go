@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/blackwell-systems/agent-lsp/internal/types"
@@ -34,6 +35,9 @@ func TestCreateSession_IDGeneration(t *testing.T) {
 
 // TestCommit_WriteFileError tests Commit error when file write fails.
 func TestCommit_WriteFileError(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a 0555 directory is still writable on Windows")
+	}
 	mgr := NewSessionManager(&mockResolver{})
 	ctx := context.Background()
 

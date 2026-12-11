@@ -1,6 +1,7 @@
 package uri
 
 import (
+	"path/filepath"
 	"testing"
 
 	"github.com/blackwell-systems/agent-lsp/internal/types"
@@ -49,7 +50,15 @@ func TestURIToPath(t *testing.T) {
 			// slash so the path is rooted at the drive letter.
 			name: "windows-style file URI",
 			uri:  "file:///C:/Users/user/project/main.go",
-			want: "C:/Users/user/project/main.go",
+			want: filepath.FromSlash("C:/Users/user/project/main.go"),
+		},
+		{
+			// Language servers (and PathToFileURI) send a lowercase
+			// drive letter. The path comes back as filepath.Abs writes
+			// it, so it compares equal to paths built with filepath.
+			name: "windows file URI with lowercase drive",
+			uri:  "file:///c:/Users/user/project/main.go",
+			want: filepath.FromSlash("C:/Users/user/project/main.go"),
 		},
 		{
 			// agent-lsp 0.11.2's own malformed Windows output where

@@ -25,7 +25,13 @@ func outsideFile(t *testing.T) (*lsp.LSPClient, string) {
 
 func hoverURI(scheme, path string) string {
 	q := url.Values{"line": {"1"}, "column": {"1"}, "language_id": {"plaintext"}}
-	return scheme + "://" + path + "?" + q.Encode()
+	return resourceURI(scheme, path) + "?" + q.Encode()
+}
+
+// resourceURI builds scheme:///path the way a client does, with a Windows
+// drive path under the leading slash (lsp-hover:///C:/x).
+func resourceURI(scheme, path string) string {
+	return scheme + ":///" + strings.TrimPrefix(filepath.ToSlash(path), "/")
 }
 
 // lsp-hover://, lsp-completions:// and lsp-diagnostics:// take a path from the
@@ -44,7 +50,7 @@ func TestResources_RefusePathOutsideRoot(t *testing.T) {
 			return err
 		},
 		"diagnostics": func() error {
-			_, err := HandleDiagnosticsResource(ctx, c, "lsp-diagnostics://"+outside)
+			_, err := HandleDiagnosticsResource(ctx, c, resourceURI("lsp-diagnostics", outside))
 			return err
 		},
 	} {

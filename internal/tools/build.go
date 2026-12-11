@@ -829,7 +829,7 @@ func normalizeTestFailureLocation(root string, tf *TestFailure) {
 		absPath = filepath.Join(root, tf.File)
 	}
 	tf.Location = &types.Location{
-		URI: "file://" + absPath,
+		URI: CreateFileURI(absPath),
 		Range: types.Range{
 			Start: types.Position{Line: tf.Line - 1, Character: 0},
 			End:   types.Position{Line: tf.Line - 1, Character: 0},

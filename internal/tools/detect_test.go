@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -210,7 +211,7 @@ func TestHandleDetectLspServers_SQLServerOrder(t *testing.T) {
 		t.Helper()
 		bin := t.TempDir()
 		for _, b := range binaries {
-			if err := os.WriteFile(filepath.Join(bin, b), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			if err := os.WriteFile(filepath.Join(bin, fakeExeName(b)), []byte("#!/bin/sh\n"), 0o755); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -247,7 +248,7 @@ func TestHandleDetectLspServers_PythonServerOrder(t *testing.T) {
 		t.Helper()
 		bin := t.TempDir()
 		for _, b := range binaries {
-			if err := os.WriteFile(filepath.Join(bin, b), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			if err := os.WriteFile(filepath.Join(bin, fakeExeName(b)), []byte("#!/bin/sh\n"), 0o755); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -268,4 +269,13 @@ func TestHandleDetectLspServers_PythonServerOrder(t *testing.T) {
 	if got := detect("ty"); len(got) != 1 || got[0] != "python:ty,server" {
 		t.Errorf("ty only: %v", got)
 	}
+}
+
+// fakeExeName is the file name for a fake executable on PATH: exec.LookPath
+// on Windows finds only names with a PATHEXT extension.
+func fakeExeName(name string) string {
+	if runtime.GOOS == "windows" {
+		return name + ".exe"
+	}
+	return name
 }

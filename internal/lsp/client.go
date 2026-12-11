@@ -3896,7 +3896,7 @@ func (c *LSPClient) startWatcher(rootDir string) {
 					changeType = 3 // Deleted
 				}
 				changes = append(changes, types.FileChangeEvent{
-					URI:  "file://" + path,
+					URI:  PathToFileURI(path),
 					Type: changeType,
 				})
 			}

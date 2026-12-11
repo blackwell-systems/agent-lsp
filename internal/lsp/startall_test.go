@@ -46,15 +46,19 @@ func TestStartAll_ShutsDownPreviousClients(t *testing.T) {
 	}})
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+	// Roots first: cleanups run last-registered first, so the servers are
+	// shut down before their roots are removed (Windows refuses to remove
+	// a directory a running process uses).
+	rootA, rootB := t.TempDir(), t.TempDir()
 	t.Cleanup(func() { _ = m.Shutdown(context.Background()) })
-	if err := m.StartAll(ctx, t.TempDir()); err != nil {
+	if err := m.StartAll(ctx, rootA); err != nil {
 		t.Fatal(err)
 	}
 	first := m.DefaultClient()
 	if got, _ := settingsAt(first.settings, "fake.on"); got != true {
 		t.Fatalf("the entry's settings did not reach its client: %v", first.settings)
 	}
-	if err := m.StartAll(ctx, t.TempDir()); err != nil {
+	if err := m.StartAll(ctx, rootB); err != nil {
 		t.Fatal(err)
 	}
 	if m.DefaultClient() == first {
@@ -78,8 +82,8 @@ func TestStartAll_SharedBinaryEntriesKeepTheirServers(t *testing.T) {
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+	root := t.TempDir() // before the Shutdown cleanup, as above
 	t.Cleanup(func() { _ = m.Shutdown(context.Background()) })
-	root := t.TempDir()
 	for i := 0; i < 2; i++ {
 		if err := m.StartAll(ctx, root); err != nil {
 			t.Fatal(err)

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 )
 
@@ -56,7 +57,8 @@ func TestWriteOrMergeConfig_PreservesEverythingElse(t *testing.T) {
 	if entry["command"] != "agent-lsp" || !reflect.DeepEqual(entry["args"], []any{"go:gopls"}) {
 		t.Errorf("agent-lsp entry = %v", entry)
 	}
-	if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
+	// Windows has no Unix permission bits to check.
+	if info, _ := os.Stat(path); runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Errorf("file mode = %v, want 0600 kept", info.Mode().Perm())
 	}
 }

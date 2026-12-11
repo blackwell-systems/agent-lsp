@@ -87,6 +87,7 @@ func TestParseUninstallArgs(t *testing.T) {
 func TestManagedRulesPaths_CoversEveryRulesFileInitWrites(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // os.UserHomeDir on Windows
 	cwd := t.TempDir()
 	t.Chdir(cwd)
 	// Resolve through the same calls uninstall makes (symlinked temp dirs on

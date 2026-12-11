@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -826,6 +827,9 @@ func TestPullDiagnostics_ContextDeadline(t *testing.T) {
 // returns a clean "LSP process has exited" error rather than the confusing
 // low-level "file already closed" pipe write error.
 func TestWriteRawAfterProcessExit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses /bin/sh as the server")
+	}
 	// Spawn a process that exits immediately so cmd.Wait returns quickly and
 	// the exit monitor runs. No real LSP handshake is involved.
 	c := NewLSPClient("/bin/sh", []string{"-c", "exit 0"})

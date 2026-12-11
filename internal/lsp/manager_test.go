@@ -178,7 +178,7 @@ func TestStartForLanguage_NoMatch(t *testing.T) {
 	m := lsp.NewMultiServerManager([]config.ServerEntry{
 		{Extensions: []string{"ts"}, Command: []string{"tsserver", "--stdio"}, LanguageID: "typescript"},
 	})
-	_, err := m.StartForLanguage(t.Context(), "/tmp", "go")
+	_, err := m.StartForLanguage(t.Context(), t.TempDir(), "go")
 	if err == nil {
 		t.Fatal("expected error for unconfigured language, got nil")
 	}

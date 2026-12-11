@@ -266,7 +266,7 @@ func TestStartForLanguage_SingleServerMode(t *testing.T) {
 
 	// This would normally call Initialize, but since we're using a fake server
 	// it will fail. We're testing the routing logic, not actual initialization.
-	returnedClient, err := m.StartForLanguage(ctx, "/tmp", "go")
+	returnedClient, err := m.StartForLanguage(ctx, t.TempDir(), "go")
 
 	// We expect an error because the fake server doesn't exist,
 	// but the important part is that it attempted to return the client
@@ -289,7 +289,7 @@ func TestStartForLanguage_ErrorMessage(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
 	defer cancel()
 
-	_, err := m.StartForLanguage(ctx, "/tmp", "rust")
+	_, err := m.StartForLanguage(ctx, t.TempDir(), "rust")
 	if err == nil {
 		t.Fatal("expected error for unconfigured language")
 	}
@@ -361,7 +361,7 @@ func TestServerManager_StartForLanguage_CaseInsensitive(t *testing.T) {
 	cases := []string{"go", "Go", "GO", "gO"}
 
 	for _, lang := range cases {
-		_, err := m.StartForLanguage(ctx, "/tmp", lang)
+		_, err := m.StartForLanguage(ctx, t.TempDir(), lang)
 		// We expect errors because gopls doesn't exist, but NOT "no server configured"
 		if err != nil && strings.Contains(err.Error(), "no server configured") {
 			t.Errorf("StartForLanguage(%q): got 'no server configured', should match case-insensitively", lang)

@@ -39,20 +39,7 @@ func URIToPath(uri string) string {
 		}
 		return uri
 	}
-
-	p := u.Path
-
-	// Recover from the agent-lsp 0.11.2 malformed Windows URI form
-	// where the drive letter landed under the authority (Host) field.
-	// url.Parse("file://S:\\foo\\bar") yields u.Host="S:" and
-	// u.Path="\\foo\\bar". Re-stitch into "S:\\foo\\bar".
-	if u.Host != "" && len(u.Host) == 2 && u.Host[1] == ':' && isASCIILetter(u.Host[0]) {
-		// Trim a trailing slash that pyright sometimes appends.
-		p = strings.TrimSuffix(p, "/")
-		return u.Host + p
-	}
-
-	if p == "" {
+	if u.Path == "" && u.Host == "" {
 		// Edge case: well-formed URI with no path component (e.g.
 		// bare "file://"). Fall back to prefix-stripping to match the
 		// historical contract (the pre-patch implementation returned
@@ -62,14 +49,43 @@ func URIToPath(uri string) string {
 		}
 		return uri
 	}
+	return PathFromURL(u)
+}
+
+// PathFromURL returns the filesystem path a parsed file-style URI names
+// (file://, and agent-lsp's lsp-hover:// and similar resource URIs). A
+// Windows drive path comes back in native form, `C:\foo\bar`, with the
+// drive letter upper-cased as filepath.Abs returns it. Language servers send
+// `file:///c:/foo/bar`, and a path left as `c:/foo/bar` matched no path
+// built with filepath, so rename's coverage check reported files it had
+// renamed as missed.
+func PathFromURL(u *url.URL) string {
+	p := u.Path
+
+	// Recover from the agent-lsp 0.11.2 malformed Windows URI form
+	// where the drive letter landed under the authority (Host) field.
+	// url.Parse("file://S:\\foo\\bar") yields u.Host="S:" and
+	// u.Path="\\foo\\bar". Re-stitch into "S:\\foo\\bar".
+	if u.Host != "" && len(u.Host) == 2 && u.Host[1] == ':' && isASCIILetter(u.Host[0]) {
+		// Trim a trailing slash that pyright sometimes appends.
+		p = strings.TrimSuffix(p, "/")
+		return nativeDrivePath(u.Host + p)
+	}
 
 	// Canonical RFC 8089 Windows form: u.Path == "/X:/foo/bar".
 	// Strip the leading slash so the drive letter sits at the path
 	// root, where Windows expects it.
 	if len(p) >= 3 && p[0] == '/' && p[2] == ':' && isASCIILetter(p[1]) {
-		p = p[1:]
+		return nativeDrivePath(p[1:])
 	}
 	return p
+}
+
+// nativeDrivePath upper-cases the drive letter of a Windows path and uses
+// the platform separator (a no-op off Windows, where separators stay as
+// they are).
+func nativeDrivePath(p string) string {
+	return strings.ToUpper(p[:1]) + filepath.FromSlash(p[1:])
 }
 
 func isASCIILetter(b byte) bool {

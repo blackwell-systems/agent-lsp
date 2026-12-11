@@ -260,7 +260,7 @@ func TestValidateFilePath_InsideRoot(t *testing.T) {
 	root := t.TempDir()
 	// Resolve symlinks (macOS /var -> /private/var) to match what ValidateFilePath does.
 	root, _ = filepath.EvalSymlinks(root)
-	path := root + "/subdir/file.go"
+	path := filepath.Join(root, "subdir", "file.go")
 	got, err := ValidateFilePath(path, root)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -271,12 +271,13 @@ func TestValidateFilePath_InsideRoot(t *testing.T) {
 }
 
 func TestValidateFilePath_NoRoot(t *testing.T) {
+	want, _ := filepath.Abs(filepath.FromSlash("/some/abs/path.go")) // gains a drive letter on Windows
 	got, err := ValidateFilePath("/some/abs/path.go", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got != "/some/abs/path.go" {
-		t.Errorf("want /some/abs/path.go, got %q", got)
+	if got != want {
+		t.Errorf("want %q, got %q", want, got)
 	}
 }
 

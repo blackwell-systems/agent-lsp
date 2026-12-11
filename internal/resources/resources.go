@@ -51,7 +51,7 @@ func HandleDiagnosticsResource(ctx context.Context, client *lsp.LSPClient, uri s
 		return ResourceResult{}, fmt.Errorf("invalid URI %q: %w", uri, err)
 	}
 
-	path := parsed.Path
+	path := uripkg.PathFromURL(parsed)
 	if path == "" || path == "/" {
 		// Return diagnostics for all open documents.
 		if err := client.ReopenAllDocuments(ctx); err != nil {
@@ -130,7 +130,7 @@ func parseResourceQueryParams(uri string) (filePath string, pos types.Position, 
 		return "", types.Position{}, "", fmt.Errorf("invalid URI %q: %w", uri, pErr)
 	}
 
-	filePath = parsed.Path
+	filePath = uripkg.PathFromURL(parsed)
 	q := parsed.Query()
 
 	lineStr := q.Get("line")

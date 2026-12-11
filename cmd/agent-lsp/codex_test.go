@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -39,7 +40,8 @@ func TestWriteCodexConfig_KeepsEverythingElse(t *testing.T) {
 	if string(got) != want {
 		t.Fatalf("config =\n%s\nwant\n%s", got, want)
 	}
-	if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
+	// Windows has no Unix permission bits to check.
+	if info, _ := os.Stat(path); runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Errorf("mode = %v, want 0600 kept", info.Mode().Perm())
 	}
 }

@@ -2,6 +2,7 @@ package resources
 
 import (
 	"context"
+	uripkg "github.com/blackwell-systems/agent-lsp/internal/uri"
 	"strings"
 
 	"github.com/blackwell-systems/agent-lsp/internal/lsp"
@@ -42,9 +43,11 @@ func HandleSubscribeDiagnostics(
 	}
 
 	// Specific-file subscription: only fire notify when the matching file updates.
-	fileURI := "file://" + targetPath
+	// Compare paths, not URI strings: the server's URI for the file may
+	// differ in form (a lowercase Windows drive letter, percent-encoding).
+	targetFile := uripkg.URIToPath("file://" + targetPath)
 	cb := types.DiagnosticUpdateCallback(func(updatedURI string, _ []types.LSPDiagnostic) {
-		if updatedURI == fileURI {
+		if uripkg.URIToPath(updatedURI) == targetFile {
 			notify(updatedURI)
 		}
 	})
