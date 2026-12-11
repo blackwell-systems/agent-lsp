@@ -3,6 +3,12 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+# One deployment at a time: a push landing while the previous one deploys
+# (a fix and its release commit) failed with "in progress deployment". Queue
+# instead, and let the newest queued run replace an older waiting one.
+concurrency:
+  group: pages
+  cancel-in-progress: false
 permissions:
   contents: read
   pages: write
