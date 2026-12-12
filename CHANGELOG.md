@@ -19,6 +19,9 @@ The format is based on Keep a Changelog, Semantic Versioning.
   - `start_lsp` with `ready_timeout_seconds` says when indexing was still running at the end of the wait instead of "started successfully".
   - `indexed` on `find_references` comes from the server that answered, and on `find_symbol` is true only when every server that answered has indexed. A readiness wait cut short no longer marks the workspace indexed.
   - The reference cache behind `blast_radius` and `detect_changes` no longer serves stale answers: any file change clears it (a reference can come from any file), entries older than the workspace's newest file are dropped when it opens, and empty results are not cached.
+  - `find_symbol` names the servers that do not support workspace symbol search (their files were not searched) when others do.
+  - `get_tests_for_file` says when there is no test-file lookup for the language instead of returning an empty list as if there were no tests.
+  - `get_cross_repo_references` waits for the added consumer repos to be indexed and says when the server does not support workspace folders or was still indexing; its warnings now reach every output format.
 
 ### Added
 - **`agent-lsp doctor --report`** prints the doctor check as a Markdown block to paste into an issue: agent-lsp version, platform, the agent-lsp environment variables in effect (secrets hidden, the home directory shown as `~`), and each language server's resolved binary, version and status.

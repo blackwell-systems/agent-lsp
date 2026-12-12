@@ -220,6 +220,20 @@ func TestHandleGetWorkspaceSymbolsMulti_FanOut(t *testing.T) {
 			wantInHint: []string{"1 of 2 servers failed"},
 		},
 		{
+			// A server without the capability answers [] for everything; its
+			// files were not searched, which the hint must say.
+			name: "one server without the capability among two",
+			clients: func(t *testing.T) []*lsp.LSPClient {
+				return []*lsp.LSPClient{
+					startFakeLSP(t, []string{"workspace/symbol"}, []any{wsymJSON("Alpha")}, false),
+					startFakeLSP(t, nil, []any{}, false),
+				}
+			},
+			wantSyms:   []string{"Alpha"},
+			wantTags:   []string{"server-0"},
+			wantInHint: []string{"server-1 does not support workspace symbol search, so its files were not searched"},
+		},
+		{
 			name: "nil member does not inflate the failure-note denominator",
 			clients: func(t *testing.T) []*lsp.LSPClient {
 				return []*lsp.LSPClient{

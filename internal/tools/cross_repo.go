@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	gcf "github.com/blackwell-systems/agent-lsp/internal/encoding/gcf"
 	"github.com/blackwell-systems/agent-lsp/internal/lsp"
@@ -100,10 +101,19 @@ func HandleGetCrossRepoReferences(ctx context.Context, client *lsp.LSPClient, ar
 
 	// Add each consumer root as a workspace folder. Continue even if some fail.
 	var warnings []string
+	if !supportsWorkspaceFolders(client) {
+		warnings = append(warnings, "the language server does not declare workspace folder support, so the consumer repos may not be indexed and their references may be missing")
+	}
 	for _, root := range consumerRoots {
 		if err := client.AddWorkspaceFolder(ctx, root); err != nil {
 			warnings = append(warnings, fmt.Sprintf("add_workspace_folder %q: %s", root, err))
 		}
+	}
+	// The server indexes the added folders before it can report references
+	// in them; asking at once returned only the library's own references.
+	client.WaitForWorkspaceReadyTimeout(ctx, crossRepoIndexWait)
+	if !client.IsWorkspaceLoaded() {
+		warnings = append(warnings, fmt.Sprintf("the consumer repos were still being indexed after %s, so references in them may be missing", crossRepoIndexWait))
 	}
 
 	// Call GetReferences via WithDocument.
@@ -158,11 +168,30 @@ func HandleGetCrossRepoReferences(ctx context.Context, client *lsp.LSPClient, ar
 		response["warnings"] = warnings
 	}
 
+	var encoded types.ToolResult
+	var encErr error
 	if OutputFormatFromContext(ctx) == "gcf" {
-		payload := buildCrossRepoPayload(symbolName, refs, consumerRoots)
-		return EncodeResult(ctx, payload)
+		encoded, encErr = EncodeResult(ctx, buildCrossRepoPayload(symbolName, refs, consumerRoots))
+	} else {
+		encoded, encErr = EncodeResult(ctx, response)
 	}
-	return EncodeResult(ctx, response)
+	if encErr == nil && len(warnings) > 0 {
+		// As a hint too: the GCF payload has no warnings field.
+		encoded = appendHint(encoded, "Not verified: "+strings.Join(warnings, "; ")+".")
+	}
+	return encoded, encErr
+}
+
+// crossRepoIndexWait caps the wait for added consumer folders to be indexed.
+var crossRepoIndexWait = 60 * time.Second
+
+// supportsWorkspaceFolders reports whether the server declared
+// workspace.workspaceFolders.supported.
+func supportsWorkspaceFolders(client *lsp.LSPClient) bool {
+	ws, _ := client.GetCapabilities()["workspace"].(map[string]any)
+	wf, _ := ws["workspaceFolders"].(map[string]any)
+	supported, _ := wf["supported"].(bool)
+	return supported
 }
 
 // buildCrossRepoPayload converts cross-repo references into a graph Payload.

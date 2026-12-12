@@ -481,3 +481,19 @@ func TestNoTestsRan(t *testing.T) {
 		}
 	}
 }
+
+// get_tests_for_file must not present "not searched" as "no tests" for a
+// language without a test-file lookup.
+func TestFindTestFiles_UnsupportedLanguage(t *testing.T) {
+	r, err := FindTestFiles(context.Background(), t.TempDir(), "java", "/x/src/Main.java")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.Unsupported || len(r.TestFiles) != 0 {
+		t.Fatalf("java: want Unsupported with no files, got %+v", r)
+	}
+	r, _ = FindTestFiles(context.Background(), t.TempDir(), "go", "/x/a.go")
+	if r.Unsupported {
+		t.Fatal("go marked unsupported")
+	}
+}

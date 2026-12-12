@@ -1000,8 +1000,25 @@ func HandleGetWorkspaceSymbolsMulti(ctx context.Context, clients []*lsp.LSPClien
 			skippedBy = append(skippedBy, fmt.Sprintf("server-%d", idx))
 		}
 	}
-	if len(clients) > 1 && (errored > 0 || timedOut > 0 || skipped > 0) {
+	// Servers that answered without supporting workspace symbols answered
+	// [] for everything; their files were not searched.
+	var unsupportedBy []string
+	if anyDeclared && len(clients) > 1 {
+		for idx, c := range clients {
+			if c != nil && c.IsInitialized() && !c.HasCapability("workspaceSymbolProvider") {
+				unsupportedBy = append(unsupportedBy, serverTag(idx, c))
+			}
+		}
+	}
+	if len(clients) > 1 && (errored > 0 || timedOut > 0 || skipped > 0 || len(unsupportedBy) > 0) {
 		var clauses []string
+		if len(unsupportedBy) > 0 {
+			if len(unsupportedBy) == 1 {
+				clauses = append(clauses, fmt.Sprintf("%s does not support workspace symbol search, so its files were not searched", unsupportedBy[0]))
+			} else {
+				clauses = append(clauses, fmt.Sprintf("%s do not support workspace symbol search, so their files were not searched", strings.Join(unsupportedBy, ", ")))
+			}
+		}
 		if errored > 0 {
 			clauses = append(clauses, fmt.Sprintf("%d of %d servers failed the query (%s)", errored, queriedServers, strings.Join(failedBy, "; ")))
 		}

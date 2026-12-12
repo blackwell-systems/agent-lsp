@@ -132,6 +132,12 @@ func HandleGetTestsForFile(ctx context.Context, args map[string]any) (types.Tool
 		return types.ErrorResult(fmt.Sprintf("find_test_files: %s", err)), nil
 	}
 
+	if result.Unsupported {
+		// No lookup exists for this language, so the empty list means
+		// "not searched", not "no tests".
+		encoded, encErr := EncodeResult(ctx, result)
+		return appendHint(encoded, fmt.Sprintf("Test files were not searched: there is no test-file lookup for %s. Find the tests by name with find_symbol or by reading the project's test layout.", lang)), encErr
+	}
 	return EncodeResult(ctx, result)
 }
 
@@ -315,7 +321,7 @@ func FindTestFiles(_ context.Context, root, lang, sourceFile string) (TestFileRe
 		testFiles = found
 
 	default:
-		testFiles = []string{}
+		return TestFileResult{SourceFile: absSource, TestFiles: []string{}, Unsupported: true}, nil
 	}
 
 	if testFiles == nil {

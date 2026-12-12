@@ -52,6 +52,9 @@ type TestResult struct {
 type TestFileResult struct {
 	SourceFile string   `json:"source_file"`
 	TestFiles  []string `json:"test_files"`
+	// Unsupported is set when there is no test-file lookup for the
+	// language: the empty TestFiles means not searched.
+	Unsupported bool `json:"unsupported,omitempty"`
 }
 
 // languageRunner maps a language ID to its build and test commands.
