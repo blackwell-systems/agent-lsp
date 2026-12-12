@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, Semantic Versioning.
 
-## [Unreleased]
+## [0.28.0] - 2026-12-12
 
 ### Changed
 - **Tools say when a clean or empty answer was not verified.** An audit of every tool for answers that read as "fine" without having been checked:
