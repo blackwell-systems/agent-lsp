@@ -212,8 +212,9 @@ func registerAnalysisTools(d toolDeps) {
 		// with clangd as the default server returned false empty results
 		// (issue #55). The Multi handler tags symbols with their
 		// producing server and qualifies empty/partial results per server.
-		r, err := tools.HandleGetWorkspaceSymbolsMulti(ctx, workspaceQueryClients(d.cs, d.resolver), toolArgsToMap(args))
-		r = tools.AppendIndexedField(r, d.cs.get())
+		clients := workspaceQueryClients(d.cs, d.resolver)
+		r, err := tools.HandleGetWorkspaceSymbolsMulti(ctx, clients, toolArgsToMap(args))
+		r = tools.AppendIndexedFieldAll(r, clients)
 		return makeCallToolResult(r), nil, err
 	})
 
@@ -227,8 +228,10 @@ func registerAnalysisTools(d toolDeps) {
 			OpenWorldHint:   boolPtr(false),
 		},
 	}, func(ctx context.Context, req *mcp.CallToolRequest, args GetReferencesArgs) (*mcp.CallToolResult, any, error) {
-		r, err := tools.HandleGetReferences(ctx, d.clientForFileWithAutoInit(args.FilePath), toolArgsToMap(args))
-		r = tools.AppendIndexedField(r, d.cs.get())
+		// indexed comes from the server that answered, not the default one.
+		c := d.clientForFileWithAutoInit(args.FilePath)
+		r, err := tools.HandleGetReferences(ctx, c, toolArgsToMap(args))
+		r = tools.AppendIndexedField(r, c)
 		return makeCallToolResult(r), nil, err
 	})
 

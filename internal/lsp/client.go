@@ -1070,7 +1070,12 @@ var defaultReadinessWait = 60 * time.Second
 // a matching "end" progress token (preventing an indefinite block).
 func (c *LSPClient) waitForWorkspaceReady(ctx context.Context) {
 	c.waitForProgress(ctx, defaultReadinessWait, true)
-	c.workspaceLoaded.Store(true)
+	// A wait cut short by the caller's context leaves its tokens active and
+	// not marked stale, so marking the workspace loaded here made
+	// IsWorkspaceLoaded report true while indexing went on.
+	if ctx.Err() == nil {
+		c.workspaceLoaded.Store(true)
+	}
 }
 
 // ensureWorkspaceReady is a fast-path check: if the workspace is already loaded,
@@ -1368,6 +1373,11 @@ func (c *LSPClient) MarkInitializedForTest() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.initialized = true
+}
+
+// MarkWorkspaceLoadedForTest marks the workspace indexed.
+func (c *LSPClient) MarkWorkspaceLoadedForTest() {
+	c.workspaceLoaded.Store(true)
 }
 
 // SetCapabilityForTest declares a server capability, as an initialize
@@ -3935,14 +3945,11 @@ func (c *LSPClient) startWatcher(rootDir string) {
 			for _, sub := range cbs {
 				sub.cb(changes)
 			}
-			// Invalidate cached references for changed files.
-			if c.refCache != nil {
-				for _, ch := range changes {
-					path := uripkg.URIToPath(ch.URI)
-					if path != "" {
-						c.refCache.InvalidateFile(path)
-					}
-				}
+			// Invalidate cached references. A changed file can add or remove
+			// references to symbols declared in any other file, so evicting
+			// only its own entries left stale "no callers" answers.
+			if c.refCache != nil && len(changes) > 0 {
+				c.refCache.InvalidateAll()
 			}
 		}
 

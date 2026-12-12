@@ -53,20 +53,33 @@ func getDiagnosticsForFileStatus(ctx context.Context, client *lsp.LSPClient, fil
 	// Reopen the document to trigger fresh diagnostics from the server.
 	_ = client.ReopenDocument(ctx, fileURI)
 
-	// Wait briefly for diagnostics to settle.
-	_ = lsp.WaitForDiagnostics(ctx, client, []string{fileURI}, 5000)
-
-	// Collect diagnostics and count by severity.
-	diags := client.GetDiagnostics(fileURI)
-	for _, d := range diags {
-		switch d.Severity {
-		case 1:
-			errors++
-		case 2:
-			warnings++
+	count := func(diags []types.LSPDiagnostic) {
+		for _, d := range diags {
+			switch d.Severity {
+			case 1:
+				errors++
+			case 2:
+				warnings++
+			}
 		}
 	}
-	return errors, warnings, client.HasPublishedDiagnostics(fileURI)
+
+	// A server whose pull gives its final answer for the current version
+	// (gopls) is asked directly: its pushes arrive in stages, and an early
+	// one without the type errors read as "errors_after: 0".
+	if client.PrefersPullDiagnostics() {
+		if diags, err := client.PullDiagnostics(ctx, fileURI); err == nil {
+			count(diags)
+			return errors, warnings, true
+		}
+	}
+
+	// Otherwise wait for the diagnostics to settle. Only a settled wait
+	// verifies the counts; any single publication did before, including a
+	// syntax pass published ahead of the type check.
+	settled, _ := lsp.WaitForDiagnosticsSettled(ctx, client, []string{fileURI}, nil, 5000)
+	count(client.GetDiagnostics(fileURI))
+	return errors, warnings, settled && client.HasPublishedDiagnostics(fileURI)
 }
 
 // postEditDiagnosticsHint builds the post-edit verification hint for the edit
@@ -80,7 +93,7 @@ func postEditDiagnosticsHint(errCount, warnCount int, verified bool) string {
 		return fmt.Sprintf("errors_after: %d, warnings_after: %d. Run get_diagnostics for details.", errCount, warnCount)
 	}
 	return fmt.Sprintf(
-		"errors_after: %d, warnings_after: %d (unverified: the server published no diagnostics for this document — channel may be dead). Run get_diagnostics for details.",
+		"errors_after: %d, warnings_after: %d (unverified: the server's diagnostics for this document did not settle within the wait, or it published none). Run get_diagnostics for details.",
 		errCount, warnCount,
 	)
 }

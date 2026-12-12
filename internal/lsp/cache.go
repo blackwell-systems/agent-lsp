@@ -17,8 +17,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -80,7 +82,85 @@ func NewSymbolRefCache(workspaceRoot string) *SymbolRefCache {
 		return nil
 	}
 
-	return &SymbolRefCache{db: db, dbPath: dbPath}
+	c := &SymbolRefCache{db: db, dbPath: dbPath}
+	c.pruneOlderThanWorkspace(workspaceRoot)
+	return c
+}
+
+// cachePruneBudget caps the files examined when the cache opens.
+const cachePruneBudget = 20000
+
+// pruneOlderThanWorkspace drops entries written before the newest file in the
+// workspace changed. An entry is checked only against the file declaring its
+// symbol, so a caller added in another file (a git pull while agent-lsp was
+// not running) left a stale "no callers" served from the cache. When the walk
+// cannot finish within its budget, every entry is dropped: the cache cannot
+// be shown current.
+func (c *SymbolRefCache) pruneOlderThanWorkspace(root string) {
+	newest, complete := newestFileModTime(root, cachePruneBudget)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var err error
+	if !complete {
+		_, err = c.db.Exec(`DELETE FROM symbol_refs`)
+	} else {
+		_, err = c.db.Exec(`DELETE FROM symbol_refs WHERE cached_at < ?`, newest.Unix())
+	}
+	if err != nil {
+		logging.Log(logging.LevelDebug, fmt.Sprintf("cache: prune: %v", err))
+	}
+}
+
+// newestFileModTime returns the latest modification time of the files under
+// root, skipping hidden and dependency directories. complete is false when
+// the walk stopped at budget files or failed.
+func newestFileModTime(root string, budget int) (newest time.Time, complete bool) {
+	if root == "" {
+		return time.Time{}, false
+	}
+	seen := 0
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			name := d.Name()
+			if path != root && (strings.HasPrefix(name, ".") || cacheSkipDirs[name]) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		seen++
+		if seen > budget {
+			return fs.SkipAll
+		}
+		if info, err := d.Info(); err == nil && info.ModTime().After(newest) {
+			newest = info.ModTime()
+		}
+		return nil
+	})
+	return newest, err == nil && seen <= budget
+}
+
+// cacheSkipDirs are dependency and build directories whose files do not hold
+// the workspace's own references.
+var cacheSkipDirs = map[string]bool{
+	"node_modules": true, "vendor": true, "target": true, "dist": true,
+	"build": true, "__pycache__": true, "venv": true, "bin": true, "obj": true,
+}
+
+// InvalidateAll evicts every entry. A change to any file can add or remove
+// references to symbols declared elsewhere, so the watcher clears the whole
+// cache rather than only the changed file's entries.
+func (c *SymbolRefCache) InvalidateAll() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, err := c.db.Exec(`DELETE FROM symbol_refs`); err != nil {
+		logging.Log(logging.LevelDebug, fmt.Sprintf("cache: invalidate all: %v", err))
+	}
 }
 
 // DBPath returns the filesystem path to the underlying SQLite database.

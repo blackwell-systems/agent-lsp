@@ -15,6 +15,10 @@ The format is based on Keep a Changelog, Semantic Versioning.
   - `explore` and `explore_symbol` say when caller or reference counts were not checked (no server support, or the query failed) instead of reporting zero.
   - `run_tests` does not say "All tests pass. Safe to commit." when the run executed no tests.
   - Navigation, hierarchy, hover, completion, signature help, highlight, inlay hint, code action, symbol and formatting tools refuse a request the language server does not support, naming the missing capability, instead of answering with an empty result that read as "nothing there" (or, for `format_range`, as "already formatted").
+  - The edit tools' `errors_after` counts are reported as verified only when the diagnostics settled (gopls is asked directly with a pull), not when any first publication arrived.
+  - `start_lsp` with `ready_timeout_seconds` says when indexing was still running at the end of the wait instead of "started successfully".
+  - `indexed` on `find_references` comes from the server that answered, and on `find_symbol` is true only when every server that answered has indexed. A readiness wait cut short no longer marks the workspace indexed.
+  - The reference cache behind `blast_radius` and `detect_changes` no longer serves stale answers: any file change clears it (a reference can come from any file), entries older than the workspace's newest file are dropped when it opens, and empty results are not cached.
 
 ### Added
 - **`agent-lsp doctor --report`** prints the doctor check as a Markdown block to paste into an issue: agent-lsp version, platform, the agent-lsp environment variables in effect (secrets hidden, the home directory shown as `~`), and each language server's resolved binary, version and status.

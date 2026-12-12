@@ -705,8 +705,10 @@ func queryReferencesParallel(ctx context.Context, client *lsp.LSPClient, symbols
 				} else {
 					ref.Warning = fmt.Sprintf("warning: GetReferences failed for %s in %s: %s", s.Name, s.File, err)
 				}
-			} else {
-				// Cache successful results.
+			} else if len(locs) > 0 {
+				// Cache successful results. An empty one is not cached: on a
+				// cold or partial index it is the likeliest to be wrong, and
+				// cached it outlived the indexing that would have fixed it.
 				cache.Put(s.File, s.Name, s.Line, locs)
 			}
 			results[idx] = ref

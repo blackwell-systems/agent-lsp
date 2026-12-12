@@ -113,8 +113,8 @@ func TestPostEditDiagnosticsHint_Unverified(t *testing.T) {
 	if !strings.Contains(hint, "unverified") {
 		t.Errorf("expected 'unverified' annotation, got: %s", hint)
 	}
-	if !strings.Contains(hint, "channel may be dead") {
-		t.Errorf("expected dead-channel note, got: %s", hint)
+	if !strings.Contains(hint, "did not settle") || !strings.Contains(hint, "published none") {
+		t.Errorf("expected the reasons it is unverified, got: %s", hint)
 	}
 }
 

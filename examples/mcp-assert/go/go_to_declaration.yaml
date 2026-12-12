@@ -1,4 +1,4 @@
-name: go_to_declaration resolves p variable declaration
+name: "go_to_declaration is refused, gopls has no declaration provider"
 server:
   command: agent-lsp
   args: ["go:gopls"]
@@ -16,6 +16,9 @@ assert:
     file_path: "{{fixture}}/main.go"
     line: 21
     column: 7
+  # gopls declares no capability for this request. An empty "success" here
+  # used to read as "nothing to do"; the tool now says it is unsupported.
   expect:
-    not_error: true
+    is_error: true
+    contains: ["does not support go to declaration"]
 timeout: 30s

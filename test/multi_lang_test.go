@@ -502,14 +502,21 @@ func runLanguageTest(t *testing.T, binaryPath string, lang langConfig) langTestR
 		t.Errorf("[%s] inspect_symbol failed: %v", lang.name, err)
 		return langTestResult{tier1: "fail"}
 	}
-	if res.IsError {
-		t.Errorf("[%s] inspect_symbol returned IsError=true: %v", lang.name, res.Content)
+	// A server without hover is refused by name ("does not support hover");
+	// for a language verified through completion that is the same as an
+	// empty hover.
+	hoverUnsupported := res.IsError && lang.tier1Completion && strings.Contains(resultErrorText(res), "does not support hover")
+	if res.IsError && !hoverUnsupported {
+		t.Errorf("[%s] inspect_symbol returned IsError=true: %s", lang.name, resultErrorText(res))
 		return langTestResult{tier1: "fail"}
 	}
-	hoverText, err := textFromResult(res)
-	if err != nil {
-		t.Errorf("[%s] inspect_symbol: %v", lang.name, err)
-		return langTestResult{tier1: "fail"}
+	hoverText := ""
+	if !hoverUnsupported {
+		hoverText, err = textFromResult(res)
+		if err != nil {
+			t.Errorf("[%s] inspect_symbol: %v", lang.name, err)
+			return langTestResult{tier1: "fail"}
+		}
 	}
 	if len(hoverText) == 0 && lang.tier1Completion {
 		res, err := callTool(ctx, session, "get_completions", map[string]any{

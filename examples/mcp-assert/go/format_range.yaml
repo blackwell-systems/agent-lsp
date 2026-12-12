@@ -1,4 +1,4 @@
-name: format_range formats Person struct range
+name: "format_range is refused, gopls has no range formatting"
 server:
   command: agent-lsp
   args: ["go:gopls"]
@@ -18,6 +18,9 @@ assert:
     start_column: 1
     end_line: 9
     end_column: 2
+  # gopls declares no capability for this request. An empty "success" here
+  # used to read as "nothing to do"; the tool now says it is unsupported.
   expect:
-    not_error: true
+    is_error: true
+    contains: ["does not support range formatting"]
 timeout: 30s

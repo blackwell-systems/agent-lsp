@@ -187,6 +187,7 @@ func registerWorkspaceTools(d toolDeps) {
 				// Block until workspace indexing completes if requested.
 				if args.ReadyTimeoutSeconds > 0 {
 					client.WaitForWorkspaceReadyTimeout(ctx, time.Duration(args.ReadyTimeoutSeconds)*time.Second)
+					return makeCallToolResult(types.TextResult(tools.StartedMessage(client, int(args.ReadyTimeoutSeconds)))), nil, nil
 				}
 				return makeCallToolResult(types.TextResult("LSP server started successfully")), nil, nil
 			}
@@ -203,6 +204,7 @@ func registerWorkspaceTools(d toolDeps) {
 			if args.ReadyTimeoutSeconds > 0 {
 				if c := d.resolver.DefaultClient(); c != nil {
 					c.WaitForWorkspaceReadyTimeout(ctx, time.Duration(args.ReadyTimeoutSeconds)*time.Second)
+					return makeCallToolResult(types.TextResult(tools.StartedMessage(c, int(args.ReadyTimeoutSeconds)))), nil, nil
 				}
 			}
 			return makeCallToolResult(types.TextResult("LSP server started successfully")), nil, nil
