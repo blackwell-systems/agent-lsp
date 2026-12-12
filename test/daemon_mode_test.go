@@ -465,10 +465,19 @@ func greetRefs(s *dmSession, e *dmEnv, timeout time.Duration) (string, bool) {
 func coldDiagnostics(s *dmSession, file string, want func(string) bool) string {
 	s.t.Helper()
 	calls := 0
+	first, firstErr := "", false
 	out, ok := s.poll("get_diagnostics", map[string]any{"file_path": file}, 30*time.Second,
-		func(out string, isErr bool) bool { calls++; return !isErr && want(out) })
+		func(out string, isErr bool) bool {
+			calls++
+			if calls == 1 {
+				first, firstErr = out, isErr
+			}
+			return !isErr && want(out)
+		})
 	if ok && calls > 1 {
-		s.t.Logf("get_diagnostics on a cold server needed %d calls (cold-start race, not daemon-specific)", calls)
+		// What the first call said tells an error (fine: the agent is told)
+		// from an empty success (a false clean, the bug worth fixing).
+		s.t.Logf("get_diagnostics on a cold server needed %d calls; the first returned isError=%v: %.300s", calls, firstErr, first)
 	}
 	return out
 }
