@@ -423,17 +423,12 @@ func (m *SessionManager) SimulateChain(ctx context.Context, sessionID string, ed
 			Step:             i + 1,
 			NetDelta:         evalResult.NetDelta,
 			ErrorsIntroduced: evalResult.ErrorsIntroduced,
+			Confidence:       evalResult.Confidence,
+			Timeout:          evalResult.Timeout,
 		})
 	}
 
-	// Compute SafeToApplyThroughStep: find last step where NetDelta==0.
-	safeStep := 0
-	for i := len(steps) - 1; i >= 0; i-- {
-		if steps[i].NetDelta == 0 {
-			safeStep = steps[i].Step
-			break
-		}
-	}
+	safeStep := safeThroughStep(steps)
 
 	// Cumulative delta is the final step's NetDelta.
 	cumulativeDelta := 0
@@ -598,4 +593,25 @@ func languageToExtension(language string) string {
 	default:
 		return "." + language
 	}
+}
+
+// safeThroughStep is SafeToApplyThroughStep: the last step whose state is
+// verified clean, that is, its diagnostics settled and it has no new errors
+// relative to the session baseline. A step that did not settle reports
+// net_delta 0 without having checked anything, so it never counts.
+func safeThroughStep(steps []ChainStepResult) int {
+	for i := len(steps) - 1; i >= 0; i-- {
+		st := steps[i]
+		if st.NetDelta <= 0 && len(st.ErrorsIntroduced) == 0 && Settled(st.Confidence, st.Timeout) {
+			return st.Step
+		}
+	}
+	return 0
+}
+
+// Settled reports whether an evaluation's diagnostics settled, so its
+// net_delta reflects a real check: no timeout, and confidence neither
+// partial (the wait timed out) nor low (the server was still indexing).
+func Settled(c Confidence, timeout bool) bool {
+	return !timeout && c != ConfidencePartial && c != ConfidenceLow
 }

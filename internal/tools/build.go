@@ -105,6 +105,9 @@ func HandleRunTests(ctx context.Context, args map[string]any) (types.ToolResult,
 	testHint := "All tests pass. Safe to commit."
 	if !result.Passed {
 		testHint = "Fix failing tests before committing."
+	} else if noTestsRan(result.Raw) {
+		// Exit code 0 with nothing run is not a pass worth committing on.
+		testHint = "The test command succeeded but ran no tests (no test files, the path matched none, or it printed nothing), so nothing was verified. Check the path, or use get_tests_for_file to find the tests for a file."
 	}
 	encoded, _ := EncodeResult(ctx, result)
 	return appendHint(encoded, testHint), nil
@@ -835,4 +838,43 @@ func normalizeTestFailureLocation(root string, tf *TestFailure) {
 			End:   types.Position{Line: tf.Line - 1, Character: 0},
 		},
 	}
+}
+
+// noTestsRan reports whether a successful test run's output says it ran
+// nothing: Go's "no test files" for every package, "testing: warning: no
+// tests to run", cargo's "running 0 tests" with no non-zero count, or a
+// runner reporting zero tests.
+func noTestsRan(output string) bool {
+	out := strings.TrimSpace(output)
+	if out == "" {
+		return true
+	}
+	if strings.Contains(out, "no tests to run") {
+		return true
+	}
+	lines := strings.Split(out, "\n")
+	goPkgLines, goNoTests := 0, 0
+	cargoRuns, cargoZero := 0, 0
+	for _, l := range lines {
+		l = strings.TrimSpace(l)
+		switch {
+		case strings.HasPrefix(l, "?") && strings.Contains(l, "[no test files]"):
+			goPkgLines++
+			goNoTests++
+		case strings.HasPrefix(l, "ok ") || strings.HasPrefix(l, "ok\t") || strings.HasPrefix(l, "FAIL"):
+			goPkgLines++
+		case strings.HasPrefix(l, "running ") && strings.HasSuffix(l, " tests") || l == "running 1 test":
+			cargoRuns++
+			if l == "running 0 tests" {
+				cargoZero++
+			}
+		}
+	}
+	if goPkgLines > 0 && goNoTests == goPkgLines {
+		return true
+	}
+	if cargoRuns > 0 && cargoZero == cargoRuns {
+		return true
+	}
+	return false
 }

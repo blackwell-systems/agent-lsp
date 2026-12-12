@@ -213,7 +213,15 @@ func enrichSymbols(impactData map[string]any) {
 		}
 		name, _ := sym["name"].(string)
 		file, _ := sym["file"].(string)
-		callers := callersBySymbol[name]
+		// Each changed symbol carries its own callers. The top-level list
+		// names each caller by its enclosing function (issue #53), so looking
+		// it up by the changed symbol's name found nothing and rated almost
+		// every symbol "low" risk. It is kept only for payloads without the
+		// per-symbol list.
+		callers, ok := decodeSymbolRefs(sym["non_test_callers"])
+		if !ok {
+			callers = callersBySymbol[name]
+		}
 		sym["risk"] = classifyRisk(callers, file)
 	}
 }
@@ -225,4 +233,25 @@ func toAnySlice(ss []string) []any {
 		out[i] = s
 	}
 	return out
+}
+
+// decodeSymbolRefs decodes a JSON-decoded list of {name, file, line} entries. ok is
+// false when v is not a list.
+func decodeSymbolRefs(v any) ([]symbolRef, bool) {
+	list, ok := v.([]any)
+	if !ok {
+		return nil, false
+	}
+	refs := make([]symbolRef, 0, len(list))
+	for _, raw := range list {
+		c, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		name, _ := c["name"].(string)
+		file, _ := c["file"].(string)
+		line, _ := c["line"].(float64)
+		refs = append(refs, symbolRef{Name: name, File: file, Line: int(line)})
+	}
+	return refs, true
 }

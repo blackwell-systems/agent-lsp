@@ -138,6 +138,12 @@ func HandleGetDiagnostics(ctx context.Context, client *lsp.LSPClient, args map[s
 		if len(unverified) > 0 {
 			sort.Strings(unverified)
 			hint = "Diagnostics did not settle for the current versions of: " + strings.Join(unverified, ", ") + ". Returned diagnostics are not confirmed current."
+		} else if !hasErrors {
+			// Every document has a publication for its current version, but
+			// the wait ended with diagnostics still arriving, or with a type
+			// check still pending (typescript-language-server publishes its
+			// syntax pass first). "No errors" is not confirmed.
+			hint = unsettledCleanHint
 		}
 	}
 
@@ -155,6 +161,10 @@ func HandleGetDiagnostics(ctx context.Context, client *lsp.LSPClient, args map[s
 	encoded, _ := EncodeResult(ctx, diagMap)
 	return appendHint(encoded, hint), nil
 }
+
+// unsettledCleanHint answers a get_diagnostics call whose wait ended before
+// the diagnostics settled, with no errors among those received.
+const unsettledCleanHint = "No errors received, but the diagnostics did not settle within the wait (the server was still publishing, or its type check had not finished), so this is not confirmed clean. Call get_diagnostics again."
 
 // noDocumentsHint answers a get_diagnostics call that had no documents to
 // check.

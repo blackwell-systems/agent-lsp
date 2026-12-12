@@ -5,6 +5,16 @@ The format is based on Keep a Changelog, Semantic Versioning.
 
 ## [Unreleased]
 
+### Changed
+- **Tools say when a clean or empty answer was not verified.** An audit of every tool for answers that read as "fine" without having been checked:
+  - `safe_delete_symbol` deletes only on a verified "no references": the server must support references, the workspace must be indexed, an index-on-open server must have seen every file, and no other source file may mention the name. Otherwise it refuses and says why.
+  - `safe_apply_edit` does not apply an edit that trades one error for another (net_delta 0 with errors introduced).
+  - `preview_edit` no longer says "Safe to apply" when its diagnostics did not settle, and says that only the edited files are checked. `simulate_chain` reports each step's confidence, and `safe_to_apply_through_step` counts only settled steps without new errors.
+  - `get_diagnostics` does not say "No errors. Safe to proceed." when its wait ended before the diagnostics settled, and without a file it reports a language server that has exited (its open files were not checked) instead of leaving it out.
+  - `detect_changes` rates each changed symbol's risk from that symbol's own callers; it rated most symbols with callers in other packages "low".
+  - `explore` and `explore_symbol` say when caller or reference counts were not checked (no server support, or the query failed) instead of reporting zero.
+  - `run_tests` does not say "All tests pass. Safe to commit." when the run executed no tests.
+
 ### Added
 - **`agent-lsp doctor --report`** prints the doctor check as a Markdown block to paste into an issue: agent-lsp version, platform, the agent-lsp environment variables in effect (secrets hidden, the home directory shown as `~`), and each language server's resolved binary, version and status.
 - **Issue templates** for bug reports (asking for the `doctor --report` output) and feature requests.

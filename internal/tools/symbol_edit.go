@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -411,6 +412,13 @@ func HandleSafeDeleteSymbol(ctx context.Context, client *lsp.LSPClient, args map
 			}
 		}
 	}
+	// Deleting is destructive, so "no references" must be verified, not
+	// assumed. A server without references support answers [] for
+	// everything, and so does one still indexing or one that only indexes
+	// the files it has been shown.
+	if !client.HasCapability("referencesProvider") {
+		return types.ErrorResult("cannot verify that the symbol is unused: this language server does not support find references. Check usages another way before deleting."), nil
+	}
 	refs, err := client.GetReferences(ctx, fileURI, refPos, false)
 	if err != nil {
 		return types.ErrorResult(fmt.Sprintf("get references: %s", err)), nil
@@ -418,6 +426,9 @@ func HandleSafeDeleteSymbol(ctx context.Context, client *lsp.LSPClient, args map
 
 	if len(refs) > 0 {
 		return types.ErrorResult(fmt.Sprintf("symbol has %d references; cannot safely delete. Use find_references to see callers, update them first, then retry safe_delete_symbol.", len(refs))), nil
+	}
+	if reason := unverifiedNoReferences(ctx, client, loc.FilePath, symbolPath); reason != "" {
+		return types.ErrorResult("not deleted: the server reported no references, but " + reason), nil
 	}
 
 	// Delete the entire symbol range.
@@ -442,4 +453,33 @@ func HandleSafeDeleteSymbol(ctx context.Context, client *lsp.LSPClient, args map
 	errCount, warnCount, verified := getDiagnosticsForFileStatus(ctx, client, loc.FilePath)
 	hint := postEditDiagnosticsHint(errCount, warnCount, verified)
 	return appendHint(types.TextResult(fmt.Sprintf("Deleted symbol %q from %s", symbolPath, loc.FilePath)), hint), nil
+}
+
+// unverifiedNoReferences returns why an empty references answer cannot be
+// trusted for a delete, or "" when it can: the workspace is still indexing,
+// the server only indexes files it was shown and some were not, or other
+// source files mention the name (references the server did not report, or
+// comments and strings that would need a look anyway).
+func unverifiedNoReferences(ctx context.Context, client *lsp.LSPClient, filePath, symbolPath string) string {
+	if !client.IsWorkspaceLoaded() {
+		return "the workspace is still being indexed, so references may be missing. Retry when indexing finishes (start_lsp with ready_timeout_seconds waits for it)."
+	}
+	if note := noteIndexCoverage(ctx, client); note != "" {
+		return note + ", so references in those files are not known."
+	}
+	var others []string
+	for _, p := range unrenamedMentions(client.RootDir(), filePath, symbolPath, nil) {
+		if filepath.Clean(p) != filepath.Clean(filePath) {
+			others = append(others, p)
+		}
+	}
+	if len(others) == 0 {
+		return ""
+	}
+	shown := others
+	if len(shown) > 5 {
+		shown = shown[:5]
+	}
+	return fmt.Sprintf("%d other file(s) mention %q: %s. Check them with find_references or by reading them; if they are only comments or strings, delete the symbol with replace_symbol_body or apply_edit.",
+		len(others), lastNamePart(symbolPath), strings.Join(shown, ", "))
 }

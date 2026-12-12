@@ -23,6 +23,10 @@ type exploreResult struct {
 	CallersCount     int                 `json:"callers_count"`
 	References       exploreReferences   `json:"references"`
 	TestCallersCount int                 `json:"test_callers_count"`
+	// Warnings name the counts that were not actually checked (the server
+	// lacks the capability, or the query failed), so a zero is not read as
+	// "no callers" or "no references".
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 type exploreSource struct {
@@ -82,12 +86,24 @@ func HandleExploreSymbol(ctx context.Context, client *lsp.LSPClient, args map[st
 
 	// 2. Call hierarchy incoming (callers)
 	fileURI := CreateFileURI(cleanPath)
-	items, _ := client.PrepareCallHierarchy(ctx, fileURI, pos)
+	var warnings []string
+	var items []types.CallHierarchyItem
+	if !client.HasCapability("callHierarchyProvider") {
+		warnings = append(warnings, "callers not checked: the language server does not support call hierarchy")
+	} else if prepared, err := client.PrepareCallHierarchy(ctx, fileURI, pos); err != nil {
+		warnings = append(warnings, "callers not checked: "+err.Error())
+	} else {
+		items = prepared
+	}
 
 	var callers []exploreCaller
 	var testCallersCount int
 	for _, item := range items {
-		incoming, _ := client.GetIncomingCalls(ctx, item)
+		incoming, err := client.GetIncomingCalls(ctx, item)
+		if err != nil {
+			warnings = append(warnings, "callers incomplete: "+err.Error())
+			continue
+		}
 		for _, call := range incoming {
 			fp, fpErr := URIToFilePath(call.From.URI)
 			if fpErr != nil {
@@ -138,7 +154,14 @@ func HandleExploreSymbol(ctx context.Context, client *lsp.LSPClient, args map[st
 	}
 
 	// 4. References (count + top files)
-	locs, _ := client.GetReferences(ctx, fileURI, pos, false)
+	var locs []types.Location
+	if !client.HasCapability("referencesProvider") {
+		warnings = append(warnings, "references not checked: the language server does not support find references")
+	} else if found, err := client.GetReferences(ctx, fileURI, pos, false); err != nil {
+		warnings = append(warnings, "references not checked: "+err.Error())
+	} else {
+		locs = found
+	}
 	refCount := len(locs)
 
 	// Count references per file and collect top 5
@@ -176,13 +199,21 @@ func HandleExploreSymbol(ctx context.Context, client *lsp.LSPClient, args map[st
 		CallersCount:     callersCount,
 		References:       exploreReferences{Count: refCount, TopFiles: topFiles},
 		TestCallersCount: testCallersCount,
+		Warnings:         warnings,
 	}
 
+	var encoded types.ToolResult
+	var err error
 	if OutputFormatFromContext(ctx) == "gcf" {
-		payload := buildExplorePayload(result, cleanPath)
-		return EncodeResult(ctx, payload)
+		encoded, err = EncodeResult(ctx, buildExplorePayload(result, cleanPath))
+	} else {
+		encoded, err = EncodeResult(ctx, result)
 	}
-	return EncodeResult(ctx, result)
+	if err == nil && len(warnings) > 0 {
+		// Also as a hint, which every output format carries.
+		encoded = appendHint(encoded, "Not verified: "+strings.Join(warnings, "; ")+". A zero count here does not mean none.")
+	}
+	return encoded, err
 }
 
 // buildExplorePayload converts an exploreResult into a graph Payload.

@@ -1370,6 +1370,17 @@ func (c *LSPClient) MarkInitializedForTest() {
 	c.initialized = true
 }
 
+// KillProcessForTest kills the server process, as a crash would, without
+// the client's shutdown handling.
+func (c *LSPClient) KillProcessForTest() {
+	c.mu.Lock()
+	cmd := c.cmd
+	c.mu.Unlock()
+	if cmd != nil && cmd.Process != nil {
+		_ = cmd.Process.Kill()
+	}
+}
+
 // SetRootDirForTest sets the workspace root for testing, so callers in other
 // packages can exercise root-confinement behavior (e.g. ValidateFilePath via
 // RootDir) without spawning a real LSP process through Initialize.

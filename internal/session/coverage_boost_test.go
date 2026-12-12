@@ -357,6 +357,25 @@ func TestSimulateChain_SafeStepCalculation(t *testing.T) {
 			expectedSafe: 2,
 		},
 		{
+			// Unsettled steps report net_delta 0 without having checked.
+			name: "unsettled steps never count",
+			stepResults: []ChainStepResult{
+				{Step: 1, NetDelta: 0},
+				{Step: 2, NetDelta: 0, Timeout: true, Confidence: ConfidencePartial},
+				{Step: 3, NetDelta: 0, Confidence: ConfidenceLow},
+			},
+			expectedSafe: 1,
+		},
+		{
+			// Trading one error for another nets 0 but is not clean.
+			name: "net zero with an introduced error",
+			stepResults: []ChainStepResult{
+				{Step: 1, NetDelta: 0},
+				{Step: 2, NetDelta: 0, ErrorsIntroduced: []DiagnosticEntry{{Line: 3, Message: "x"}}},
+			},
+			expectedSafe: 1,
+		},
+		{
 			name: "safe recovered",
 			stepResults: []ChainStepResult{
 				{Step: 1, NetDelta: 0},
@@ -369,14 +388,12 @@ func TestSimulateChain_SafeStepCalculation(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Replicate the SafeToApplyThroughStep logic from lines 312-318
-			safeStep := 0
-			for i := len(tt.stepResults) - 1; i >= 0; i-- {
-				if tt.stepResults[i].NetDelta == 0 {
-					safeStep = tt.stepResults[i].Step
-					break
+			for i := range tt.stepResults {
+				if tt.stepResults[i].Confidence == "" {
+					tt.stepResults[i].Confidence = ConfidenceHigh
 				}
 			}
+			safeStep := safeThroughStep(tt.stepResults)
 
 			if safeStep != tt.expectedSafe {
 				t.Errorf("SafeToApplyThroughStep = %d, want %d", safeStep, tt.expectedSafe)

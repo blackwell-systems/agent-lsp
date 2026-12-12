@@ -95,6 +95,10 @@ type ChainStepResult struct {
 	Step             int               `json:"step"`
 	NetDelta         int               `json:"net_delta"`
 	ErrorsIntroduced []DiagnosticEntry `json:"errors_introduced"`
+	// Confidence and Timeout say whether the step's diagnostics settled. A
+	// step that did not settle reports net_delta 0 without having checked.
+	Confidence Confidence `json:"confidence"`
+	Timeout    bool       `json:"timeout"`
 }
 
 // ChainResult is the response from simulate_chain.

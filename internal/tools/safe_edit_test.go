@@ -251,6 +251,8 @@ func TestPreviewBlocksApply(t *testing.T) {
 		{"still indexing", 0, map[string]any{"confidence": "low", "timeout": false}, true},
 		{"timeout flag alone", 0, map[string]any{"confidence": "high", "timeout": true}, true},
 		{"resolves errors, verified", -1, map[string]any{"confidence": "high", "timeout": false}, false},
+		// One error traded for another nets 0 but still introduces an error.
+		{"swaps an error", 0, map[string]any{"confidence": "high", "timeout": false, "errors_introduced": []any{map[string]any{"line": 3}}}, true},
 	}
 	for _, tt := range tests {
 		blocked, hint := previewBlocksApply(tt.netDelta, tt.preview)
@@ -259,6 +261,25 @@ func TestPreviewBlocksApply(t *testing.T) {
 		}
 		if blocked && hint == "" {
 			t.Errorf("%s: blocked without a hint", tt.name)
+		}
+	}
+}
+
+// preview_edit's hint must not say "Safe to apply" for an evaluation that did
+// not settle: its net_delta 0 means nothing was checked.
+func TestEvaluationSettled(t *testing.T) {
+	for _, tt := range []struct {
+		r    session.EvaluationResult
+		want bool
+	}{
+		{session.EvaluationResult{Confidence: session.ConfidenceHigh}, true},
+		{session.EvaluationResult{Confidence: "eventual"}, true},
+		{session.EvaluationResult{Confidence: session.ConfidencePartial, Timeout: true}, false},
+		{session.EvaluationResult{Confidence: session.ConfidenceLow}, false},
+		{session.EvaluationResult{Confidence: session.ConfidenceHigh, Timeout: true}, false},
+	} {
+		if got := evaluationSettled(&tt.r); got != tt.want {
+			t.Errorf("evaluationSettled(%+v) = %v, want %v", tt.r, got, tt.want)
 		}
 	}
 }

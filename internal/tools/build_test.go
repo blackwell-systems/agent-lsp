@@ -461,3 +461,23 @@ func TestFindTestFiles_Kotlin(t *testing.T) {
 		t.Errorf("expected GreeterTest.kt in TestFiles, got: %v", result.TestFiles)
 	}
 }
+
+func TestNoTestsRan(t *testing.T) {
+	for _, tt := range []struct {
+		name, out string
+		want      bool
+	}{
+		{"go no test files", "?   \tx/pkg\t[no test files]\n", true},
+		{"go mixed", "?   \tx/a\t[no test files]\nok  \tx/b\t0.01s\n", false},
+		{"go ran tests", "ok  \tx/b\t0.01s\n", false},
+		{"go run filter matched nothing", "testing: warning: no tests to run\nPASS\nok  \tx/b\t0.01s [no tests to run]\n", true},
+		{"cargo zero", "running 0 tests\n\ntest result: ok. 0 passed\n", true},
+		{"cargo some", "running 0 tests\nrunning 3 tests\ntest result: ok. 3 passed\n", false},
+		{"empty output", "", true},
+		{"pytest passed", "==== 4 passed in 0.10s ====\n", false},
+	} {
+		if got := noTestsRan(tt.out); got != tt.want {
+			t.Errorf("%s: noTestsRan = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}

@@ -182,3 +182,33 @@ func TestDetectChanges_GCF_EarlyReturn(t *testing.T) {
 		t.Errorf("OutputFormatFromContext = %q, want %q", got, "gcf")
 	}
 }
+
+// TestEnrichSymbols_UsesPerSymbolCallers rates risk from each changed
+// symbol's own callers. The top-level non_test_callers list names callers by
+// their enclosing function, so a lookup by the changed symbol's name rated
+// symbols with callers in other packages "low".
+func TestEnrichSymbols_UsesPerSymbolCallers(t *testing.T) {
+	data := map[string]any{
+		"changed_symbols": []any{
+			map[string]any{"name": "Parse", "file": "/r/pkg/a.go", "non_test_callers": []any{
+				map[string]any{"name": "main", "file": "/r/cmd/main.go", "line": 10.0},
+			}},
+			map[string]any{"name": "helper", "file": "/r/pkg/a.go", "non_test_callers": []any{
+				map[string]any{"name": "Parse", "file": "/r/pkg/a.go", "line": 3.0},
+			}},
+			map[string]any{"name": "Unused", "file": "/r/pkg/a.go", "non_test_callers": []any{}},
+		},
+		"non_test_callers": []any{
+			map[string]any{"name": "main", "file": "/r/cmd/main.go", "line": 10.0},
+			map[string]any{"name": "Parse", "file": "/r/pkg/a.go", "line": 3.0},
+		},
+	}
+	enrichSymbols(data)
+	want := map[string]string{"Parse": "high", "helper": "medium", "Unused": "low"}
+	for _, raw := range data["changed_symbols"].([]any) {
+		sym := raw.(map[string]any)
+		if got := sym["risk"]; got != want[sym["name"].(string)] {
+			t.Errorf("%s: risk = %v, want %s", sym["name"], got, want[sym["name"].(string)])
+		}
+	}
+}

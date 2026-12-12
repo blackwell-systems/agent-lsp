@@ -566,19 +566,31 @@ func registerWorkspaceTools(d toolDeps) {
 // client's, unchanged; with several, each client's result follows a line
 // naming its server. It returns nil when no client has documents open, so the
 // caller answers from the default client (which says nothing was checked).
+//
+// A server that has exited still has its documents listed, but nothing
+// checks them; it gets a section saying so. Leaving it out made a surviving
+// server's "No errors" the whole answer, as if every open file was clean.
 func diagnosticsForAllOpenDocuments(ctx context.Context, clients []*lsp.LSPClient, args map[string]any) (*types.ToolResult, error) {
-	var withDocs []*lsp.LSPClient
+	var withDocs, exited []*lsp.LSPClient
 	for _, c := range clients {
-		if c != nil && c.IsInitialized() && len(c.GetOpenDocuments()) > 0 {
+		if c == nil || len(c.GetOpenDocuments()) == 0 {
+			continue
+		}
+		switch {
+		case c.IsInitialized():
 			withDocs = append(withDocs, c)
+		case c.ExitError() != nil:
+			exited = append(exited, c)
 		}
 	}
-	switch len(withDocs) {
-	case 0:
-		return nil, nil
-	case 1:
-		r, err := tools.HandleGetDiagnostics(ctx, withDocs[0], args)
-		return &r, err
+	if len(exited) == 0 {
+		switch len(withDocs) {
+		case 0:
+			return nil, nil
+		case 1:
+			r, err := tools.HandleGetDiagnostics(ctx, withDocs[0], args)
+			return &r, err
+		}
 	}
 	var combined types.ToolResult
 	for _, c := range withDocs {
@@ -590,5 +602,17 @@ func diagnosticsForAllOpenDocuments(ctx context.Context, clients []*lsp.LSPClien
 		combined.Content = append(combined.Content, r.Content...)
 		combined.IsError = combined.IsError || r.IsError
 	}
+	for _, c := range exited {
+		combined.Content = append(combined.Content,
+			types.ContentItem{Type: "text", Text: "## Server: " + c.ServerName()},
+			types.ContentItem{Type: "text", Text: exitedServerNote(c)})
+	}
 	return &combined, nil
+}
+
+// exitedServerNote says that an exited server's open documents were not
+// checked, and why it exited.
+func exitedServerNote(c *lsp.LSPClient) string {
+	return fmt.Sprintf("Not checked: this language server has exited (%v), so its %d open document(s) have no current diagnostics. Call start_lsp to start it again.",
+		c.ExitError(), len(c.GetOpenDocuments()))
 }

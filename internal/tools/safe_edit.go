@@ -146,9 +146,14 @@ func previewBlocksApply(netDelta int, preview map[string]any) (bool, string) {
 	if netDelta > 0 {
 		return true, "Edit would introduce errors. Review diagnostics before applying."
 	}
+	// An edit that trades one error for another has net_delta 0 but still
+	// introduces an error.
+	if introduced, _ := preview["errors_introduced"].([]any); len(introduced) > 0 {
+		return true, fmt.Sprintf("Edit would introduce %d error(s) (it also resolves others, so net_delta is %d). Review diagnostics before applying.", len(introduced), netDelta)
+	}
 	confidence, _ := preview["confidence"].(string)
 	timedOut, _ := preview["timeout"].(bool)
-	if timedOut || confidence == string(session.ConfidencePartial) || confidence == string(session.ConfidenceLow) {
+	if !session.Settled(session.Confidence(confidence), timedOut) {
 		return true, "Not applied: the diagnostics did not settle (the language server timed out or is still indexing), so the edit could not be verified as safe. Retry once the server is ready, or use apply_edit to write it without verification."
 	}
 	return false, ""

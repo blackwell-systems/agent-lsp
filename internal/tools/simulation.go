@@ -354,14 +354,24 @@ func HandleSimulateEditAtomic(ctx context.Context, mgr *session.SessionManager, 
 		return types.ErrorResult(err.Error()), nil
 	}
 
-	simHint := "Safe to apply. Use apply_edit to write to disk."
+	simHint := "No new errors in the edited file(s). Use apply_edit to write to disk; other files are not checked, so run get_diagnostics or run_build after changing an exported signature."
 	if len(evalResult.ErrorsIntroduced) > 0 {
 		simHint = fmt.Sprintf("Edit introduces %d error(s). Review and fix before applying.", len(evalResult.ErrorsIntroduced))
 	} else if evalResult.NetDelta > 0 {
 		simHint = "Edit introduces warnings. Review before applying."
+	} else if !evaluationSettled(evalResult) {
+		// net_delta 0 here means nothing was checked, not that nothing broke.
+		simHint = "Not verified: the diagnostics did not settle (the language server timed out or is still indexing), so net_delta 0 does not mean the edit is safe. Retry once the server is ready."
 	} else if evalResult.Note != "" {
 		simHint = "No errors in what the server checks, but types were not checked (see note). Run run_build after applying."
 	}
 	encoded, _ := EncodeResult(ctx, evalResult)
 	return appendHint(encoded, simHint), nil
+}
+
+// evaluationSettled reports whether an evaluation's diagnostics settled, so
+// that its net_delta reflects a real check (the same rule safe_apply_edit
+// applies before writing).
+func evaluationSettled(r *session.EvaluationResult) bool {
+	return r != nil && session.Settled(r.Confidence, r.Timeout)
 }
