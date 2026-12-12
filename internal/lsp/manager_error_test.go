@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"os"
 	"context"
 	"strings"
 	"testing"
@@ -356,10 +357,17 @@ func TestServerManager_StartForLanguage_CaseInsensitive(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
 	defer cancel()
-	// The root before the Shutdown cleanup, so a server that did start
-	// (gopls on PATH) is stopped before its root is removed.
-	root := t.TempDir()
-	t.Cleanup(func() { _ = m.Shutdown(context.Background()) })
+	// Not t.TempDir: on Windows a server that started (gopls on PATH), or a
+	// process it spawned, can still hold the directory for a moment after
+	// shutdown, and t.TempDir fails the test when it cannot remove it.
+	root, err := os.MkdirTemp("", "case-insensitive")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = m.Shutdown(context.Background())
+		_ = os.RemoveAll(root) // best effort
+	})
 
 	// Try with different cases (will fail due to fake server, but tests routing)
 	cases := []string{"go", "Go", "GO", "gO"}
