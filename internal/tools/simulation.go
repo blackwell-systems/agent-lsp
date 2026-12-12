@@ -354,7 +354,10 @@ func HandleSimulateEditAtomic(ctx context.Context, mgr *session.SessionManager, 
 		return types.ErrorResult(err.Error()), nil
 	}
 
-	simHint := "No new errors in the edited file(s). Use apply_edit to write to disk; other files are not checked, so run get_diagnostics or run_build after changing an exported signature."
+	simHint := "No new errors in the edited file(s). Use apply_edit to write to disk; other files are not checked (scope workspace checks the open ones), so run get_diagnostics or run_build after changing an exported signature."
+	if evalResult.Scope == "workspace" {
+		simHint = "No new errors in the edited file(s) or the other open files. Use apply_edit to write to disk; files that are not open are not checked, so run run_build after changing an exported signature."
+	}
 	if len(evalResult.ErrorsIntroduced) > 0 {
 		simHint = fmt.Sprintf("Edit introduces %d error(s). Review and fix before applying.", len(evalResult.ErrorsIntroduced))
 	} else if evalResult.NetDelta > 0 {

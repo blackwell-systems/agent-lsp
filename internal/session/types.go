@@ -74,6 +74,9 @@ type DiagnosticEntry struct {
 	Message  string `json:"message"`
 	Severity string `json:"severity"`
 	Source   string `json:"source,omitempty"`
+	// File is set for a diagnostic in a file other than the edited ones
+	// (workspace scope).
+	File string `json:"file,omitempty"`
 }
 
 // EditResult is the response from simulate_edit.
@@ -136,7 +139,13 @@ type SimulationSession struct {
 	// DiagMarks records, per file, where its diagnostics stood when the last
 	// edit was sent; Evaluate waits for diagnostics that cover that edit.
 	DiagMarks map[string]lsp.DiagnosticsMark
-	Workspace string
+	// OtherBaselines and OtherMarks hold the diagnostics, and marks, of the
+	// documents that were open but not edited when the first edit was made.
+	// Workspace-scope evaluation diffs them too, so an edit that breaks
+	// callers in another open file is not reported clean.
+	OtherBaselines map[string]DiagnosticsSnapshot
+	OtherMarks     map[string]lsp.DiagnosticsMark
+	Workspace      string
 	Language  string
 	DirtyErr  error
 	mu        sync.Mutex

@@ -128,11 +128,26 @@ func (m *SessionManager) ApplyEdit(ctx context.Context, sessionID, fileURI strin
 		return nil, fmt.Errorf("applying edit: %w", err)
 	}
 
+	// The client was chosen at creation from the language name, which for
+	// some languages matches no configured extension and falls back to the
+	// default server. Route by the real file instead: the first edit picks
+	// the server that owns the file, and a later edit to a file another
+	// server owns is refused rather than evaluated by the wrong server.
+	if err := m.routeSessionClient(session, path); err != nil {
+		return nil, err
+	}
+
 	// Acquire executor lock for serialized LSP access.
 	if err := m.executor.Acquire(ctx, session); err != nil {
 		return nil, fmt.Errorf("acquiring executor: %w", err)
 	}
 	defer m.executor.Release(session)
+
+	// Before the first edit, snapshot the other open documents, so a
+	// workspace-scope evaluation can tell errors the edit causes there.
+	if len(session.Baselines) == 0 && session.OtherBaselines == nil {
+		snapshotOtherOpenDocuments(ctx, session, fileURI)
+	}
 
 	// Lazy baseline: establish baseline for this file if not already set.
 	if _, exists := session.Baselines[fileURI]; !exists {
@@ -171,6 +186,14 @@ func (m *SessionManager) ApplyEdit(ctx context.Context, sessionID, fileURI strin
 				pulled = pushBaseline(ctx, session, sessionID, fileURI)
 			}
 			diagnostics = pulled
+		}
+
+		// A file that was open before the session started keeps that
+		// snapshot: by now it may already show the effects of earlier edits.
+		if ob, ok := session.OtherBaselines[fileURI]; ok {
+			diagnostics = ob.Diagnostics
+			delete(session.OtherBaselines, fileURI)
+			delete(session.OtherMarks, fileURI)
 		}
 
 		// Snapshot diagnostics.
@@ -267,11 +290,29 @@ func (m *SessionManager) Evaluate(ctx context.Context, sessionID, scope string, 
 	var allIntroduced, allResolved []DiagnosticEntry
 	timedOut := false
 
-	// Collect URIs to wait for.
+	// Collect URIs to wait for. Workspace scope adds the other documents
+	// that were open when the session's first edit was made.
 	var uris []string
 	for uri := range session.Baselines {
 		uris = append(uris, uri)
 	}
+	var others []string
+	if scope == "workspace" {
+		for uri := range session.OtherBaselines {
+			others = append(others, uri)
+		}
+	}
+	marks := session.DiagMarks
+	if len(others) > 0 {
+		marks = make(map[string]lsp.DiagnosticsMark, len(session.DiagMarks)+len(others))
+		for k, v := range session.DiagMarks {
+			marks[k] = v
+		}
+		for _, uri := range others {
+			marks[uri] = session.OtherMarks[uri]
+		}
+	}
+	waitURIs := append(append([]string(nil), uris...), others...)
 
 	// A server whose pull gives the final answer for the current version
 	// (gopls) is asked directly. Its pushes arrive in stages, so a wait on them
@@ -279,7 +320,7 @@ func (m *SessionManager) Evaluate(ctx context.Context, sessionID, scope string, 
 	// safe_apply_edit write an edit that breaks the build.
 	var pulled map[string][]types.LSPDiagnostic
 	if len(uris) > 0 && session.Client.PrefersPullDiagnostics() {
-		pulled = pullAll(ctx, session.Client, uris, timeoutMs)
+		pulled = pullAll(ctx, session.Client, waitURIs, timeoutMs)
 		if pulled == nil {
 			logging.Log(logging.LevelWarning, fmt.Sprintf("session.evaluate_pull_failed: %s; waiting on published diagnostics", sessionID))
 		}
@@ -290,7 +331,7 @@ func (m *SessionManager) Evaluate(ctx context.Context, sessionID, scope string, 
 	// hold the pre-edit diagnostics, which would read as net_delta 0 with high
 	// confidence and let safe_apply_edit write an unverified edit.
 	if len(uris) > 0 && pulled == nil {
-		settled, err := lsp.WaitForDiagnosticsSettled(ctx, session.Client, uris, session.DiagMarks, timeoutMs)
+		settled, err := lsp.WaitForDiagnosticsSettled(ctx, session.Client, waitURIs, marks, timeoutMs)
 		if err != nil || !settled {
 			logging.Log(logging.LevelWarning, fmt.Sprintf("session.evaluate_timeout: %s", sessionID))
 			timedOut = true
@@ -307,6 +348,22 @@ func (m *SessionManager) Evaluate(ctx context.Context, sessionID, scope string, 
 			current = session.Client.GetDiagnostics(uri)
 		}
 		introduced, resolved := DiffDiagnostics(withoutSources(baseline.Diagnostics, onSave), withoutSources(current, onSave))
+		allIntroduced = append(allIntroduced, introduced...)
+		allResolved = append(allResolved, resolved...)
+	}
+	for _, uri := range others {
+		current, ok := pulled[uri]
+		if !ok {
+			current = session.Client.GetDiagnostics(uri)
+		}
+		introduced, resolved := DiffDiagnostics(withoutSources(session.OtherBaselines[uri].Diagnostics, onSave), withoutSources(current, onSave))
+		file := internaluri.URIToPath(uri)
+		for i := range introduced {
+			introduced[i].File = file
+		}
+		for i := range resolved {
+			resolved[i].File = file
+		}
 		allIntroduced = append(allIntroduced, introduced...)
 		allResolved = append(allResolved, resolved...)
 	}
@@ -593,6 +650,54 @@ func languageToExtension(language string) string {
 	default:
 		return "." + language
 	}
+}
+
+// snapshotOtherOpenDocuments records the diagnostics, and a mark, of every
+// open document other than edited, before the session's first edit. A server
+// whose pull gives its final answer (gopls) is asked directly.
+func snapshotOtherOpenDocuments(ctx context.Context, session *SimulationSession, edited string) {
+	session.OtherBaselines = make(map[string]DiagnosticsSnapshot)
+	session.OtherMarks = make(map[string]lsp.DiagnosticsMark)
+	pull := session.Client.PrefersPullDiagnostics()
+	// Bounded: this runs on every session's first edit, whatever its scope.
+	pctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	pulls := 0
+	for _, uri := range session.Client.GetOpenDocuments() {
+		if uri == edited {
+			continue
+		}
+		var diags []types.LSPDiagnostic
+		if pull && pulls < 50 && pctx.Err() == nil {
+			pulls++
+			if pulled, err := session.Client.PullDiagnostics(pctx, uri); err == nil {
+				diags = pulled
+			} else {
+				diags = session.Client.GetDiagnostics(uri)
+			}
+		} else {
+			diags = session.Client.GetDiagnostics(uri)
+		}
+		session.OtherBaselines[uri] = DiagnosticsSnapshot{URI: uri, Diagnostics: diags, Confidence: ConfidenceHigh}
+		session.OtherMarks[uri] = session.Client.MarkDiagnostics(uri)
+	}
+}
+
+// routeSessionClient points the session at the server that owns path. Before
+// any edit it switches to that server; after edits it refuses a file owned by
+// a different server, whose diagnostics the session's server cannot report.
+func (m *SessionManager) routeSessionClient(session *SimulationSession, path string) error {
+	owner := m.resolver.ClientForFile(path)
+	if owner == nil || owner == session.Client {
+		return nil
+	}
+	session.mu.Lock()
+	defer session.mu.Unlock()
+	if len(session.Baselines) == 0 {
+		session.Client = owner
+		return nil
+	}
+	return fmt.Errorf("%s is handled by a different language server than this session's other edits; simulate it in its own session", path)
 }
 
 // safeThroughStep is SafeToApplyThroughStep: the last step whose state is

@@ -40,7 +40,7 @@ type SimulateEditArgs struct {
 
 type EvaluateSessionArgs struct {
 	SessionID string `json:"session_id" jsonschema:"Session identifier returned by create_simulation_session"`
-	Scope     string `json:"scope,omitempty" jsonschema:"Evaluation scope: file (fast, single file) or workspace (full, all files). Default: file"`
+	Scope     string `json:"scope,omitempty" jsonschema:"Evaluation scope: file (fast: the edited files only) or workspace (also the other files that were open when the session made its first edit, so errors the edit causes in callers there are reported; files that are not open are not checked). Default: file"`
 	TimeoutMs int    `json:"timeout_ms,omitempty" jsonschema:"Timeout in milliseconds for LSP diagnostics collection. Default: 3000 for file scope\\, 8000 for workspace scope"`
 }
 
@@ -74,7 +74,7 @@ type SimulateEditAtomicArgs struct {
 	EndLine       int    `json:"end_line" jsonschema:"1-indexed end line of the range to replace"`
 	EndColumn     int    `json:"end_column" jsonschema:"1-indexed end column of the range to replace"`
 	NewText       string `json:"new_text" jsonschema:"Replacement text for the specified range"`
-	Scope         string `json:"scope,omitempty" jsonschema:"Evaluation scope: file (fast, single file) or workspace (full, all files). Default: file"`
+	Scope         string `json:"scope,omitempty" jsonschema:"Evaluation scope: file (fast: the edited files only) or workspace (also the other files that were open when the session made its first edit, so errors the edit causes in callers there are reported; files that are not open are not checked). Default: file"`
 	TimeoutMs     int    `json:"timeout_ms,omitempty" jsonschema:"Timeout in milliseconds for LSP diagnostics collection. Default: 3000 for file scope\\, 8000 for workspace scope"`
 }
 
@@ -214,7 +214,7 @@ func registerSessionTools(d toolDeps) {
 
 	addToolWithPhaseCheck(d, &mcp.Tool{
 		Name:        "preview_edit",
-		Description: "Preview the impact of an edit before writing to disk. Shows what errors would be introduced or resolved without touching the file. net_delta counts errors in the edited file(s); if it is 0 and confidence is high, the edit introduces no new errors there. Other files are not checked, so after changing an exported signature run get_diagnostics or run_build once applied. Use before every apply_edit to catch problems early. All line/column positions are 1-indexed. For full function replacements, consider replace_symbol_body instead of apply_edit.",
+		Description: "Preview the impact of an edit before writing to disk. Shows what errors would be introduced or resolved without touching the file. net_delta counts errors in the edited file(s), plus the other open files with scope workspace; if it is 0 and confidence is high, the edit introduces no new errors there. Files that are not checked can still break, so after changing an exported signature use scope workspace with its callers open, or run get_diagnostics or run_build once applied. Use before every apply_edit to catch problems early. All line/column positions are 1-indexed. For full function replacements, consider replace_symbol_body instead of apply_edit.",
 		Annotations: &mcp.ToolAnnotations{
 			Title:           "Preview Edit",
 			ReadOnlyHint:    false,

@@ -21,6 +21,7 @@ The format is based on Keep a Changelog, Semantic Versioning.
   - The reference cache behind `blast_radius` and `detect_changes` no longer serves stale answers: any file change clears it (a reference can come from any file), entries older than the workspace's newest file are dropped when it opens, and empty results are not cached.
   - `find_symbol` names the servers that do not support workspace symbol search (their files were not searched) when others do.
   - `get_tests_for_file` says when there is no test-file lookup for the language instead of returning an empty list as if there were no tests.
+  - Speculative sessions with `scope: "workspace"` now check the other files that were open when the session made its first edit, reporting errors an edit causes in callers there (with a `file` field); before, both scopes checked only the edited files. A session also routes to the language server that owns the edited file, not one guessed from the language name, and refuses an edit to a file another server owns.
   - `get_cross_repo_references` waits for the added consumer repos to be indexed and says when the server does not support workspace folders or was still indexing; its warnings now reach every output format.
 
 ### Added

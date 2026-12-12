@@ -350,7 +350,7 @@ Exposed as an MCP tool for single-edit use cases. Backed by the same session inf
 
 ### Scope support
 
-Both single-file (`scope: "file"`) and workspace (`scope: "workspace"`) are implemented together. Workspace scope carries `confidence: "eventual"` to be honest about cross-file propagation timing.
+Both single-file (`scope: "file"`) and workspace (`scope: "workspace"`) are implemented together. File scope diffs only the edited files. Workspace scope also diffs the other documents that were open when the session made its first edit (their diagnostics are snapshotted then), so an edit that breaks a caller in another open file reports that error, with a `file` field naming it. Files that are not open are not checked: open a symbol's callers first, or run `run_build` after applying. Workspace scope carries `confidence: "eventual"` to be honest about cross-file propagation timing.
 
 Cross-file diagnostic propagation behavior by server:
 | Server | Cross-file reliability | Typical propagation time |
