@@ -7,7 +7,7 @@ The format is based on Keep a Changelog, Semantic Versioning.
 
 ### Changed
 - **Tools say when a clean or empty answer was not verified.** An audit of every tool for answers that read as "fine" without having been checked:
-  - `safe_delete_symbol` deletes only on a verified "no references": the server must support references, the workspace must be indexed, an index-on-open server must have seen every file, and no other source file may mention the name. Otherwise it refuses and says why.
+  - `safe_delete_symbol` deletes only on a verified "no references": the server must support references, the workspace must be indexed, and an index-on-open server must have seen every file. Otherwise it refuses and says why. After a delete it names any other source files that mention the name, so a reference the server missed can be caught.
   - `safe_apply_edit` does not apply an edit that trades one error for another (net_delta 0 with errors introduced).
   - `preview_edit` no longer says "Safe to apply" when its diagnostics did not settle, and says that only the edited files are checked. `simulate_chain` reports each step's confidence, and `safe_to_apply_through_step` counts only settled steps without new errors.
   - `get_diagnostics` does not say "No errors. Safe to proceed." when its wait ended before the diagnostics settled, and without a file it reports a language server that has exited (its open files were not checked) instead of leaving it out.

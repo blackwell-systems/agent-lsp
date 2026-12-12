@@ -1,11 +1,15 @@
 // cache.go provides a persistent SQLite cache for LSP-derived data.
 //
-// The cache stores symbol reference results keyed by file content hash and
-// symbol identity. Subsequent sessions serve cached results instantly;
-// gopls/pyright are only re-queried for files that changed since last index.
+// The cache stores symbol reference results keyed by the declaring file's
+// content hash and symbol identity. Subsequent sessions serve cached results
+// instantly when nothing has changed.
 //
-// Invalidation: when the file watcher detects a change, all entries for that
-// file are evicted. The next query re-populates from the language server.
+// Invalidation: a reference can come from any file, so the file watcher
+// clears the whole cache on any change, and opening the cache drops entries
+// written before the workspace's newest file changed (a git pull while
+// agent-lsp was not running). Empty results are not cached. Entries imported
+// from a team artifact (import_cache) are checked only against their
+// declaring file.
 //
 // The cache is opportunistic: agent-lsp works without it. Missing, corrupted,
 // or stale cache falls back to querying the language server directly.

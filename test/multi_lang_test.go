@@ -1831,6 +1831,17 @@ func testRestartLspServer(t *testing.T, ctx context.Context, session *mcp.Client
 		"line":        lang.hoverLine,
 		"column":      lang.hoverColumn,
 	})
+	// A server without hover is refused before any request is sent, which
+	// shows nothing about the restarted server; ask for completions instead,
+	// as Tier 1 does for these languages.
+	if err == nil && verify.IsError && lang.tier1Completion && strings.Contains(resultErrorText(verify), "does not support hover") {
+		verify, err = callTool(ctx, session, "get_completions", map[string]any{
+			"file_path":   lang.file,
+			"language_id": lang.id,
+			"line":        lang.completionLine,
+			"column":      lang.completionColumn,
+		})
+	}
 	if err != nil || verify.IsError {
 		why := fmt.Sprint(err)
 		if err == nil {

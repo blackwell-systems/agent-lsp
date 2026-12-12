@@ -111,8 +111,10 @@ func HandleGetCrossRepoReferences(ctx context.Context, client *lsp.LSPClient, ar
 	}
 	// The server indexes the added folders before it can report references
 	// in them; asking at once returned only the library's own references.
-	client.WaitForWorkspaceReadyTimeout(ctx, crossRepoIndexWait)
-	if !client.IsWorkspaceLoaded() {
+	// Over 60s, the wait first gives the server up to 10s to begin its
+	// progress for the new folders; a shorter wait returned at once, before
+	// indexing of them had started.
+	if !client.WaitForWorkspaceReadyTimeout(ctx, crossRepoIndexWait) {
 		warnings = append(warnings, fmt.Sprintf("the consumer repos were still being indexed after %s, so references in them may be missing", crossRepoIndexWait))
 	}
 
@@ -183,7 +185,7 @@ func HandleGetCrossRepoReferences(ctx context.Context, client *lsp.LSPClient, ar
 }
 
 // crossRepoIndexWait caps the wait for added consumer folders to be indexed.
-var crossRepoIndexWait = 60 * time.Second
+var crossRepoIndexWait = 90 * time.Second
 
 // supportsWorkspaceFolders reports whether the server declared
 // workspace.workspaceFolders.supported.

@@ -366,3 +366,15 @@ func TestPullDiagnosticsForDeadChannels_FailedPullKeepsConcurrentPush(t *testing
 		t.Errorf("diagnostics = %+v, want the diagnostic pushed during the pull", got)
 	}
 }
+
+func TestAllPulled(t *testing.T) {
+	if !allPulled([]string{"a", "b"}, map[string]bool{"a": true, "b": true}) {
+		t.Error("all pulled: want true")
+	}
+	if allPulled([]string{"a", "b"}, map[string]bool{"a": true}) {
+		t.Error("one not pulled: want false")
+	}
+	if allPulled(nil, nil) {
+		t.Error("nothing queried: want false")
+	}
+}

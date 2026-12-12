@@ -1099,17 +1099,28 @@ func (c *LSPClient) ensureWorkspaceReady(ctx context.Context) {
 // It waits on every active token, including ones an earlier default wait gave
 // up on: callers that pass a long timeout (the jdtls import, start_lsp's
 // ready_timeout_seconds, the daemon) mean to wait for a long-running load.
-func (c *LSPClient) WaitForWorkspaceReadyTimeout(ctx context.Context, timeout time.Duration) {
-	c.waitForProgress(ctx, timeout, false)
+//
+// It reports whether indexing finished (no progress token left active) rather
+// than the wait running out or ctx ending, and marks the workspace loaded when
+// it did.
+func (c *LSPClient) WaitForWorkspaceReadyTimeout(ctx context.Context, timeout time.Duration) bool {
+	done := c.waitForProgress(ctx, timeout, false)
+	if done {
+		c.workspaceLoaded.Store(true)
+	}
+	return done
 }
 
 // waitForProgress implements the readiness waits. With skipStale, tokens that
 // already made a wait time out are ignored, and a wait that times out marks
 // the tokens still active as stale, so a token that never ends is waited on
 // once rather than on every call.
-func (c *LSPClient) waitForProgress(ctx context.Context, timeout time.Duration, skipStale bool) {
+func (c *LSPClient) waitForProgress(ctx context.Context, timeout time.Duration, skipStale bool) (finished bool) {
 	c.progressMu.Lock()
 	defer c.progressMu.Unlock()
+	// finished: the wait ended with no (non-stale) token active and ctx
+	// intact, rather than running out.
+	defer func() { finished = ctx.Err() == nil && c.pendingProgressLocked(skipStale) == 0 }()
 
 	// Grace period: if no progress tokens yet and caller requested an extended
 	// wait (>60s), wait briefly for the first token. Avoids 10s delay for
@@ -1172,6 +1183,7 @@ func (c *LSPClient) waitForProgress(ctx context.Context, timeout time.Duration, 
 		}
 		c.progressCond.Wait()
 	}
+	return // finished is set by the deferred check
 }
 
 // rejectPending rejects all pending requests with the given error.

@@ -138,7 +138,7 @@ func HandleGetDiagnostics(ctx context.Context, client *lsp.LSPClient, args map[s
 		if len(unverified) > 0 {
 			sort.Strings(unverified)
 			hint = "Diagnostics did not settle for the current versions of: " + strings.Join(unverified, ", ") + ". Returned diagnostics are not confirmed current."
-		} else if !hasErrors {
+		} else if !hasErrors && !allPulled(queriedURIs, pulledLive) {
 			// Every document has a publication for its current version, but
 			// the wait ended with diagnostics still arriving, or with a type
 			// check still pending (typescript-language-server publishes its
@@ -160,6 +160,18 @@ func HandleGetDiagnostics(ctx context.Context, client *lsp.LSPClient, args map[s
 
 	encoded, _ := EncodeResult(ctx, diagMap)
 	return appendHint(encoded, hint), nil
+}
+
+// allPulled reports whether every queried document was answered by a
+// successful pull, which is a direct answer for its current version whatever
+// the push wait did.
+func allPulled(uris []string, pulledLive map[string]bool) bool {
+	for _, u := range uris {
+		if !pulledLive[u] {
+			return false
+		}
+	}
+	return len(uris) > 0
 }
 
 // unsettledCleanHint answers a get_diagnostics call whose wait ended before

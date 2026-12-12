@@ -465,14 +465,13 @@ func HandleSafeDeleteSymbol(ctx context.Context, client *lsp.LSPClient, args map
 
 	errCount, warnCount, verified := getDiagnosticsForFileStatus(ctx, client, loc.FilePath)
 	hint := postEditDiagnosticsHint(errCount, warnCount, verified)
+	hint += otherFileMentions(client, loc.FilePath, symbolPath)
 	return appendHint(types.TextResult(fmt.Sprintf("Deleted symbol %q from %s", symbolPath, loc.FilePath)), hint), nil
 }
 
 // unverifiedNoReferences returns why an empty references answer cannot be
 // trusted for a delete, or "" when it can: the workspace is still indexing,
-// the server only indexes files it was shown and some were not, or other
-// source files mention the name (references the server did not report, or
-// comments and strings that would need a look anyway).
+// or the server only indexes files it was shown and some were not.
 func unverifiedNoReferences(ctx context.Context, client *lsp.LSPClient, filePath, symbolPath string) string {
 	if !client.IsWorkspaceLoaded() {
 		return "the workspace is still being indexed, so references may be missing. Retry when indexing finishes (start_lsp with ready_timeout_seconds waits for it)."
@@ -480,6 +479,16 @@ func unverifiedNoReferences(ctx context.Context, client *lsp.LSPClient, filePath
 	if note := noteIndexCoverage(ctx, client); note != "" {
 		return note + ", so references in those files are not known."
 	}
+	return ""
+}
+
+// otherFileMentions names the other source files that mention the deleted
+// symbol's name, for a note after the delete. A text match is not a
+// reference (comments, strings, and other symbols of the same name all
+// match), so it does not block the delete: a common name such as Close or
+// String would make every such delete refuse. It is shown so a reference the
+// server missed can be caught.
+func otherFileMentions(client *lsp.LSPClient, filePath, symbolPath string) string {
 	var others []string
 	for _, p := range unrenamedMentions(client.RootDir(), filePath, symbolPath, nil) {
 		if filepath.Clean(p) != filepath.Clean(filePath) {
@@ -493,6 +502,6 @@ func unverifiedNoReferences(ctx context.Context, client *lsp.LSPClient, filePath
 	if len(shown) > 5 {
 		shown = shown[:5]
 	}
-	return fmt.Sprintf("%d other file(s) mention %q: %s. Check them with find_references or by reading them; if they are only comments or strings, delete the symbol with replace_symbol_body or apply_edit.",
+	return fmt.Sprintf(" Note: %d other file(s) mention %q (%s); the server counted none of them as references. If any is a real use, restore the symbol.",
 		len(others), lastNamePart(symbolPath), strings.Join(shown, ", "))
 }

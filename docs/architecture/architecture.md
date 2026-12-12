@@ -1334,11 +1334,11 @@ CREATE TABLE symbol_refs (
 
 ### Lifecycle
 
-1. **Creation:** `NewSymbolRefCache(workspaceRoot)` is called during `start_lsp`. Returns nil if the database cannot be opened (no-op fallback).
-2. **Population:** `Put(filePath, symbolName, symbolLine, locations)` stores results after each `find_references` query via `blast_radius`.
-3. **Lookup:** `Get(filePath, symbolName, symbolLine)` returns cached locations if the file content hash matches. Returns nil on miss or stale entry.
-4. **Invalidation:** `InvalidateFile(filePath)` evicts all entries for a file. Called by the file watcher when a source file changes on disk.
-5. **Staleness detection:** On `Get`, the stored file hash is compared against the current file hash. If they differ, the entry is evicted and nil is returned.
+1. **Creation:** `NewSymbolRefCache(workspaceRoot)` is called during `start_lsp`. Returns nil if the database cannot be opened (no-op fallback). On opening, entries written before the workspace's newest file changed are dropped (a bounded walk; if it cannot finish, every entry is dropped), so changes made while agent-lsp was not running are not served stale.
+2. **Population:** `Put(filePath, symbolName, symbolLine, locations)` stores results after each `find_references` query via `blast_radius`. Empty results are not stored: on a cold or partial index they are the likeliest to be wrong.
+3. **Lookup:** `Get(filePath, symbolName, symbolLine)` returns cached locations if the declaring file's content hash matches. Returns nil on miss or stale entry.
+4. **Invalidation:** `InvalidateAll()` evicts every entry. The file watcher calls it on any change: a reference can come from any file, so evicting only the changed file's entries left a new caller in another file unseen.
+5. **Staleness detection:** On `Get`, the stored file hash is compared against the current file hash. If they differ, the entry is evicted and nil is returned. Entries imported from a team artifact are checked only this way, so references added in other files since the export are missing until a change clears the cache.
 
 ### Nil safety
 

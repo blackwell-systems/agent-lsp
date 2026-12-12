@@ -126,7 +126,7 @@ func HandleSafeApplyEdit(ctx context.Context, client *lsp.LSPClient, sessionMgr 
 	// Build a combined result.
 	previewJSON["applied"] = true
 	encoded, _ := EncodeResult(ctx, previewJSON)
-	hint := "Edit applied successfully (net_delta == 0)."
+	hint := "Edit applied successfully (net_delta == 0 in the edited file; other files were not checked, so run get_diagnostics or run_build after changing an exported signature)."
 	if evalResult.Note != "" {
 		hint += " " + evalResult.Note
 	}

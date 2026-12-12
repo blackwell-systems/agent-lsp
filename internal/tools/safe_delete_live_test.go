@@ -12,11 +12,11 @@ import (
 	"github.com/blackwell-systems/agent-lsp/internal/lsp"
 )
 
-// TestSafeDeleteSymbol_RefusesUnverifiedEmpty checks that safe_delete_symbol
-// deletes only on a verified "no references": a truly unused function goes,
-// one that another file mentions (which gopls does not count as a reference)
-// stays, and the reason names the file.
-func TestSafeDeleteSymbol_RefusesUnverifiedEmpty(t *testing.T) {
+// TestSafeDeleteSymbol_NotesOtherFileMentions: a symbol whose name another
+// file mentions (a comment here, which gopls rightly does not count) is
+// deleted, with a note naming that file so a reference the server missed can
+// be caught.
+func TestSafeDeleteSymbol_NotesOtherFileMentions(t *testing.T) {
 	gopls, err := exec.LookPath("gopls")
 	if err != nil {
 		t.Skip("gopls not found")
@@ -43,11 +43,8 @@ func TestSafeDeleteSymbol_RefusesUnverifiedEmpty(t *testing.T) {
 	client.WaitForWorkspaceReadyTimeout(ctx, 30*time.Second)
 
 	r, _ := HandleSafeDeleteSymbol(ctx, client, map[string]any{"file_path": lib, "symbol_path": "Mentioned"})
-	if !r.IsError || !strings.Contains(resultText(r), "notes.go") {
-		t.Fatalf("deleting a symbol another file mentions: want a refusal naming notes.go, got %s", resultText(r))
-	}
-	if data, _ := os.ReadFile(lib); !strings.Contains(string(data), "func Mentioned") {
-		t.Fatal("Mentioned was deleted")
+	if r.IsError || !strings.Contains(resultText(r), "notes.go") {
+		t.Fatalf("deleting a symbol another file mentions: want it deleted with a note naming notes.go, got %s", resultText(r))
 	}
 
 	r, _ = HandleSafeDeleteSymbol(ctx, client, map[string]any{"file_path": lib, "symbol_path": "Unused"})

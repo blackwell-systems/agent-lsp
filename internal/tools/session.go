@@ -90,8 +90,8 @@ func HandleStartLsp(
 	// after initialize and need time before Tier 2 tools return results.
 	if secs, ok := args["ready_timeout_seconds"].(float64); ok && secs > 0 {
 		timeout := time.Duration(secs) * time.Second
-		client.WaitForWorkspaceReadyTimeout(ctx, timeout)
-		return appendHint(types.TextResult(StartedMessage(client, int(secs))), "Use list_symbols or get_diagnostics to begin analysis."), nil
+		ready := client.WaitForWorkspaceReadyTimeout(ctx, timeout)
+		return appendHint(types.TextResult(StartedMessage(ready, int(secs))), "Use list_symbols or get_diagnostics to begin analysis."), nil
 	}
 
 	return appendHint(types.TextResult("LSP server started successfully"), "Workspace initialized. Use list_symbols or get_diagnostics to begin analysis."), nil
@@ -101,8 +101,8 @@ func HandleStartLsp(
 // wait that ran out with the server still indexing must say so: results until
 // indexing ends can be incomplete, and "started successfully" alone read as
 // ready.
-func StartedMessage(client *lsp.LSPClient, waitedSeconds int) string {
-	if client != nil && !client.IsWorkspaceLoaded() {
+func StartedMessage(ready bool, waitedSeconds int) string {
+	if !ready {
 		return fmt.Sprintf("LSP server started, but it was still indexing when the %ds ready_timeout_seconds wait ended; results may be incomplete until indexing finishes.", waitedSeconds)
 	}
 	return "LSP server started successfully"

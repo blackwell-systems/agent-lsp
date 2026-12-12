@@ -5,8 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/blackwell-systems/agent-lsp/internal/lsp"
 )
 
 func TestParseScopePaths_String(t *testing.T) {
@@ -153,11 +151,10 @@ func TestResolveOpenText_MissingFileErrors(t *testing.T) {
 // start_lsp with ready_timeout_seconds must not say "started successfully"
 // when the wait ended with indexing still running.
 func TestStartedMessage(t *testing.T) {
-	c := lsp.NewLSPClient("unused", nil) // never indexed
-	if got := StartedMessage(c, 30); !strings.Contains(got, "still indexing") {
-		t.Errorf("unindexed: %q", got)
+	if got := StartedMessage(false, 30); !strings.Contains(got, "still indexing") {
+		t.Errorf("wait ran out: %q", got)
 	}
-	if got := StartedMessage(nil, 30); got != "LSP server started successfully" {
-		t.Errorf("nil client: %q", got)
+	if got := StartedMessage(true, 30); got != "LSP server started successfully" {
+		t.Errorf("indexing finished: %q", got)
 	}
 }

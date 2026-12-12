@@ -186,8 +186,8 @@ func registerWorkspaceTools(d toolDeps) {
 				d.wireNotifications(client)
 				// Block until workspace indexing completes if requested.
 				if args.ReadyTimeoutSeconds > 0 {
-					client.WaitForWorkspaceReadyTimeout(ctx, time.Duration(args.ReadyTimeoutSeconds)*time.Second)
-					return makeCallToolResult(types.TextResult(tools.StartedMessage(client, int(args.ReadyTimeoutSeconds)))), nil, nil
+					ready := client.WaitForWorkspaceReadyTimeout(ctx, time.Duration(args.ReadyTimeoutSeconds)*time.Second)
+					return makeCallToolResult(types.TextResult(tools.StartedMessage(ready, int(args.ReadyTimeoutSeconds)))), nil, nil
 				}
 				return makeCallToolResult(types.TextResult("LSP server started successfully")), nil, nil
 			}
@@ -203,8 +203,8 @@ func registerWorkspaceTools(d toolDeps) {
 			// import; waiting here lets start_lsp return only when ready.
 			if args.ReadyTimeoutSeconds > 0 {
 				if c := d.resolver.DefaultClient(); c != nil {
-					c.WaitForWorkspaceReadyTimeout(ctx, time.Duration(args.ReadyTimeoutSeconds)*time.Second)
-					return makeCallToolResult(types.TextResult(tools.StartedMessage(c, int(args.ReadyTimeoutSeconds)))), nil, nil
+					ready := c.WaitForWorkspaceReadyTimeout(ctx, time.Duration(args.ReadyTimeoutSeconds)*time.Second)
+					return makeCallToolResult(types.TextResult(tools.StartedMessage(ready, int(args.ReadyTimeoutSeconds)))), nil, nil
 				}
 			}
 			return makeCallToolResult(types.TextResult("LSP server started successfully")), nil, nil
@@ -550,7 +550,7 @@ func registerWorkspaceTools(d toolDeps) {
 
 	addToolWithPhaseCheck(d, &mcp.Tool{
 		Name:        "import_cache",
-		Description: "Import a gzip-compressed cache artifact, replacing the current symbol reference cache. Use this to load a team-shared cache exported via export_cache. Validates database integrity after import. Requires start_lsp to have been called first.",
+		Description: "Import a gzip-compressed cache artifact, replacing the current symbol reference cache. Use this to load a team-shared cache exported via export_cache. Validates database integrity after import. Each imported entry is checked only against the file declaring its symbol, so references added in other files since the export are missing until the cache is cleared by a change or re-exported. Requires start_lsp to have been called first.",
 		Annotations: &mcp.ToolAnnotations{
 			Title:           "Import Cache",
 			ReadOnlyHint:    false,
