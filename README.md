@@ -351,7 +351,7 @@ Full list of supported languages and their CI status in [docs/reference/language
 agent-lsp doctor
 ```
 
-Probes each configured language server and reports capabilities. Fix any failures before proceeding. See [language support](./docs/reference/language-support.md) for install commands and server-specific notes.
+Probes each configured language server and reports capabilities. Fix any failures before proceeding. Reporting a problem? Paste the output of `agent-lsp doctor --report` into the issue. See [language support](./docs/reference/language-support.md) for install commands and server-specific notes.
 
 ### Step 4: Configure your AI tool
 

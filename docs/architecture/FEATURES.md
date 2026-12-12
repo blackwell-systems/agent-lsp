@@ -1312,6 +1312,7 @@ type Extension interface {
 | `agent-lsp` | Start MCP server with auto-detected language servers |
 | `agent-lsp --http [--port N] <lang:server...>` | Start MCP server over Streamable HTTP |
 | `agent-lsp doctor` | Probe each configured language server; report version + capabilities; exit 1 on failure |
+| `agent-lsp doctor --report` | The same check as a Markdown block for an issue: version, platform, agent-lsp environment variables (secrets hidden, home shown as `~`), each server's binary and status |
 | `agent-lsp init` | Interactive setup wizard |
 | `agent-lsp init --non-interactive` | CI/scripted setup |
 | `agent-lsp update` | Self-update to latest GitHub Release; `--check` to compare only, `--force` to update even if current |

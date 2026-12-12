@@ -1,0 +1,21 @@
+name: Feature request
+description: A tool, language, setting or workflow agent-lsp does not support yet.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you are trying to do
+      description: The task, and where agent-lsp falls short today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would help
+      description: The behaviour you would like. A sketch of the tool call or setting is welcome.
+  - type: textarea
+    id: context
+    attributes:
+      label: Language server and setup
+      description: The language and server involved, and anything else about your setup that matters.

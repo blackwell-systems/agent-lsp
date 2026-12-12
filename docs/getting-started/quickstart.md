@@ -80,4 +80,4 @@ At any point, run:
 agent-lsp doctor
 ```
 
-This probes each configured language server and reports capabilities. Fix any failures before proceeding.
+This probes each configured language server and reports capabilities. Fix any failures before proceeding. When reporting a problem, `agent-lsp doctor --report` prints the same check as Markdown to paste into the issue (version, platform, agent-lsp environment variables with secrets hidden, and each server's status).

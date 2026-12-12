@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/blackwell-systems/agent-lsp/internal/config"
@@ -171,8 +172,11 @@ func printDoctorReport(results []DoctorResult) {
 			fmt.Printf("  Error:   %s\n", r.Error)
 		} else {
 			serverLabel := r.ServerName
-			if r.ServerVersion != "" {
-				serverLabel += " v" + r.ServerVersion
+			if v := displayServerVersion(r.ServerVersion); v != "" {
+				if !strings.HasPrefix(v, "v") {
+					v = "v" + v
+				}
+				serverLabel += " " + v
 			}
 			fmt.Printf("  Server:  %s\n", serverLabel)
 
@@ -223,10 +227,17 @@ func joinStrings(ss []string) string {
 // args is os.Args[2:] (all args after "doctor").
 // Does not return — uses os.Exit for fatal conditions.
 func runDoctor(args []string) {
+	args, report := stripReportFlag(args)
 	var entries []config.ServerEntry
 
 	if len(args) == 0 {
 		cfg, err := config.AutodetectServers()
+		if err != nil && report {
+			// The report still says something useful for an issue: the
+			// version, platform and environment, and that none were found.
+			fmt.Print(formatDoctorReport(nil, currentReportEnv()))
+			os.Exit(1)
+		}
 		if err != nil {
 			fmt.Println("No language servers found in PATH.")
 			fmt.Println("Install at least one (e.g. `go install golang.org/x/tools/gopls@latest`)")
@@ -259,7 +270,11 @@ func runDoctor(args []string) {
 		results = append(results, result)
 	}
 
-	printDoctorReport(results)
+	if report {
+		fmt.Print(formatDoctorReport(results, currentReportEnv()))
+	} else {
+		printDoctorReport(results)
+	}
 
 	for _, r := range results {
 		if r.Status == "failed" {

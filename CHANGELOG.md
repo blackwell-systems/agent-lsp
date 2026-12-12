@@ -3,6 +3,15 @@
 All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, Semantic Versioning.
 
+## [Unreleased]
+
+### Added
+- **`agent-lsp doctor --report`** prints the doctor check as a Markdown block to paste into an issue: agent-lsp version, platform, the agent-lsp environment variables in effect (secrets hidden, the home directory shown as `~`), and each language server's resolved binary, version and status.
+- **Issue templates** for bug reports (asking for the `doctor --report` output) and feature requests.
+
+### Fixed
+- `agent-lsp doctor` shows gopls's version as a version number instead of its full build information.
+
 ## [0.27.1] - 2026-12-11
 
 ### Added

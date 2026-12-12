@@ -48,6 +48,7 @@ func main() {
 		fmt.Println("Commands:")
 		fmt.Println("  agent-lsp init       Auto-detect servers and configure your AI tool")
 		fmt.Println("  agent-lsp doctor     Check all configured language servers")
+		fmt.Println("  agent-lsp doctor --report  The same, as Markdown to paste into an issue")
 		fmt.Println("  agent-lsp update     Self-update to the latest release")
 		fmt.Println("  agent-lsp uninstall  Remove all agent-lsp configs, skills, and caches")
 		fmt.Println("  agent-lsp --version  Print version")

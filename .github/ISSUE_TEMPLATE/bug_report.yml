@@ -1,0 +1,41 @@
+name: Bug report
+description: Something agent-lsp does wrong, or a tool that gives a wrong or empty answer.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. The environment report below answers most of the questions we would otherwise ask, so it usually gets a fix out faster.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did (the tool call and its arguments, if you have them), what you expected, and what you got.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: The smallest project or file that shows it, if you can share one. A few lines of code often do.
+  - type: textarea
+    id: report
+    attributes:
+      label: Environment report
+      description: |
+        Paste the output of `agent-lsp doctor --report`, run the way your MCP client runs agent-lsp (same server arguments, or none for auto-detect). It shows the agent-lsp version, platform, agent-lsp environment variables (secrets hidden) and each language server's status.
+      render: markdown
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: MCP client
+      description: The agent or editor running agent-lsp, and how it runs it (stdio or HTTP).
+      placeholder: Claude Code, stdio
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Anything relevant agent-lsp printed. Run with `LOG_LEVEL=debug` for more detail.
+      render: text
