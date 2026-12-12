@@ -22,6 +22,7 @@ The format is based on Keep a Changelog, Semantic Versioning.
   - `find_symbol` names the servers that do not support workspace symbol search (their files were not searched) when others do.
   - `get_tests_for_file` says when there is no test-file lookup for the language instead of returning an empty list as if there were no tests.
   - Speculative sessions with `scope: "workspace"` now check the other files that were open when the session made its first edit, reporting errors an edit causes in callers there (with a `file` field); before, both scopes checked only the edited files. A session also routes to the language server that owns the edited file, not one guessed from the language name, and refuses an edit to a file another server owns.
+  - A speculative evaluation that counted as settled only because the language server published nothing within the wait (servers such as pyright and typescript-language-server stay silent when diagnostics do not change) now carries a note saying so, since a slow analysis looks the same.
   - `get_cross_repo_references` waits for the added consumer repos to be indexed and says when the server does not support workspace folders or was still indexing; its warnings now reach every output format.
 
 ### Added

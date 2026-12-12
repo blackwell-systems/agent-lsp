@@ -366,7 +366,7 @@ func HandleSimulateEditAtomic(ctx context.Context, mgr *session.SessionManager, 
 		// net_delta 0 here means nothing was checked, not that nothing broke.
 		simHint = "Not verified: the diagnostics did not settle (the language server timed out or is still indexing), so net_delta 0 does not mean the edit is safe. Retry once the server is ready."
 	} else if evalResult.Note != "" {
-		simHint = "No errors in what the server checks, but types were not checked (see note). Run run_build after applying."
+		simHint = "No new errors reported, with a caveat about what was checked (see note). Run run_build after applying."
 	}
 	encoded, _ := EncodeResult(ctx, evalResult)
 	return appendHint(encoded, simHint), nil

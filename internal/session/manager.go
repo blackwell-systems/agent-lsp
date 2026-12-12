@@ -18,6 +18,7 @@
 package session
 
 import (
+	"strings"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -289,6 +290,7 @@ func (m *SessionManager) Evaluate(ctx context.Context, sessionID, scope string, 
 	start := time.Now()
 	var allIntroduced, allResolved []DiagnosticEntry
 	timedOut := false
+	settledBySilence := false
 
 	// Collect URIs to wait for. Workspace scope adds the other documents
 	// that were open when the session's first edit was made.
@@ -331,7 +333,8 @@ func (m *SessionManager) Evaluate(ctx context.Context, sessionID, scope string, 
 	// hold the pre-edit diagnostics, which would read as net_delta 0 with high
 	// confidence and let safe_apply_edit write an unverified edit.
 	if len(uris) > 0 && pulled == nil {
-		settled, err := lsp.WaitForDiagnosticsSettled(ctx, session.Client, waitURIs, marks, timeoutMs)
+		settled, silent, err := lsp.WaitForDiagnosticsSettledDetail(ctx, session.Client, waitURIs, marks, timeoutMs)
+		settledBySilence = settled && silent
 		if err != nil || !settled {
 			logging.Log(logging.LevelWarning, fmt.Sprintf("session.evaluate_timeout: %s", sessionID))
 			timedOut = true
@@ -373,6 +376,9 @@ func (m *SessionManager) Evaluate(ctx context.Context, sessionID, scope string, 
 	if len(onSave) > 0 {
 		note = onSaveTypeCheckNote
 	}
+	if settledBySilence && netDelta <= 0 {
+		note = strings.TrimSpace(note + " " + silentSettleNote)
+	}
 
 	// session.Client is normally non-nil; guard anyway because the rest of this
 	// method already tolerates a nil client when there are no baselines to diff.
@@ -396,6 +402,12 @@ func (m *SessionManager) Evaluate(ctx context.Context, sessionID, scope string, 
 		Note:             note,
 	}, nil
 }
+
+// silentSettleNote is attached to a clean evaluation whose wait ended with
+// the server having published nothing for an edited file. This server stays
+// silent when an edit leaves diagnostics unchanged, so that is read as no
+// change, but a server still analysing the edit looks the same.
+const silentSettleNote = "The language server published nothing for this edit within the wait; it does that when diagnostics do not change, so this is reported as no new errors, but a slow analysis looks the same. For a larger edit, raise timeout_ms or check with get_diagnostics after applying."
 
 // onSaveTypeCheckNote is attached to evaluations for servers whose type errors
 // come only from a check of the saved files (rust-analyzer's cargo check). A

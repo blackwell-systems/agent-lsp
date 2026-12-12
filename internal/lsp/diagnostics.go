@@ -81,8 +81,19 @@ func WaitForDiagnostics(ctx context.Context, client *LSPClient, uris []string, t
 // means it has not analysed the edit, and the wait is not settled. A publication for
 // an older document version is never settled.
 func WaitForDiagnosticsSettled(ctx context.Context, client *LSPClient, uris []string, marks map[string]DiagnosticsMark, timeoutMs int) (settled bool, err error) {
+	settled, _, err = WaitForDiagnosticsSettledDetail(ctx, client, uris, marks, timeoutMs)
+	return settled, err
+}
+
+// WaitForDiagnosticsSettledDetail is WaitForDiagnosticsSettled, also
+// reporting whether the settle rested on silence: the deadline passed with a
+// document the server published nothing for, and the server is one that
+// stays silent when an edit leaves diagnostics unchanged. That is the
+// expected outcome of a clean edit, but a server still analysing looks the
+// same, so callers can say so.
+func WaitForDiagnosticsSettledDetail(ctx context.Context, client *LSPClient, uris []string, marks map[string]DiagnosticsMark, timeoutMs int) (settled, bySilence bool, err error) {
 	if len(uris) == 0 {
-		return true, nil
+		return true, false, nil
 	}
 
 	notify := make(chan struct{}, 1)
@@ -132,7 +143,7 @@ func WaitForDiagnosticsSettled(ctx context.Context, client *LSPClient, uris []st
 	for {
 		select {
 		case <-ctx.Done():
-			return false, ctx.Err()
+			return false, false, ctx.Err()
 		case <-ticker.C:
 		case <-notify:
 		}
@@ -153,14 +164,17 @@ func WaitForDiagnosticsSettled(ctx context.Context, client *LSPClient, uris []st
 		}
 		quiet := time.Since(lastPublish) >= quietWindow
 		if allCovered && quiet && !client.typeCheckShortfall(ctx, uriList, typeCheckCounts) {
-			return true, nil
+			return true, false, nil
 		}
 		if time.Now().After(deadline) {
 			// Settled only if nothing is still arriving, no publication was
 			// stale, the silent URIs belong to a server that stays silent on
 			// unchanged diagnostics, and no type check result is missing.
-			return quiet && !anyStale && !client.RepublishesUnchangedDiagnostics() &&
-				!client.typeCheckShortfall(ctx, uriList, typeCheckCounts), nil
+			settled := quiet && !anyStale && !client.RepublishesUnchangedDiagnostics() &&
+				!client.typeCheckShortfall(ctx, uriList, typeCheckCounts)
+			// allCovered is false here only when some document stayed
+			// silent (a stale one makes settled false).
+			return settled, settled && !allCovered, nil
 		}
 	}
 }
