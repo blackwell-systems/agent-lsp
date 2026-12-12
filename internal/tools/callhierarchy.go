@@ -55,6 +55,9 @@ func HandleCallHierarchy(ctx context.Context, client *lsp.LSPClient, args map[st
 	if err := CheckInitialized(client); err != nil {
 		return types.ErrorResult(err.Error()), nil
 	}
+	if r, ok := requireCapability(client, "callHierarchyProvider", "call hierarchy"); !ok {
+		return r, nil
+	}
 
 	filePath, ok := args["file_path"].(string)
 	if !ok || filePath == "" {

@@ -77,6 +77,10 @@ func TestExtractPositionWithPattern_RefusesSymlinkOutOfRoot(t *testing.T) {
 // The tools that resolve position_pattern before opening the document.
 func TestPositionPatternTools_RefuseOutsidePath(t *testing.T) {
 	client, _, outside := secretOutside(t)
+	// Declared so each call reaches its path check, not the capability one.
+	for _, c := range []string{"referencesProvider", "hoverProvider", "renameProvider"} {
+		client.SetCapabilityForTest(c, true)
+	}
 	args := func(extra map[string]any) map[string]any {
 		m := map[string]any{"file_path": outside, "position_pattern": "@@TOPSECRET", "language_id": "plaintext"}
 		for k, v := range extra {

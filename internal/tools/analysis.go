@@ -484,6 +484,9 @@ func HandleGetInfoOnLocation(ctx context.Context, client *lsp.LSPClient, args ma
 	if err := CheckInitialized(client); err != nil {
 		return types.ErrorResult(err.Error()), nil
 	}
+	if r, ok := requireCapability(client, "hoverProvider", "hover"); !ok {
+		return r, nil
+	}
 
 	filePath, ok := args["file_path"].(string)
 	if !ok || filePath == "" {
@@ -514,6 +517,9 @@ func HandleGetInfoOnLocation(ctx context.Context, client *lsp.LSPClient, args ma
 func HandleGetCompletions(ctx context.Context, client *lsp.LSPClient, args map[string]any) (types.ToolResult, error) {
 	if err := CheckInitialized(client); err != nil {
 		return types.ErrorResult(err.Error()), nil
+	}
+	if r, ok := requireCapability(client, "completionProvider", "completions"); !ok {
+		return r, nil
 	}
 
 	filePath, ok := args["file_path"].(string)
@@ -547,6 +553,9 @@ func HandleGetSignatureHelp(ctx context.Context, client *lsp.LSPClient, args map
 	if err := CheckInitialized(client); err != nil {
 		return types.ErrorResult(err.Error()), nil
 	}
+	if r, ok := requireCapability(client, "signatureHelpProvider", "signature help"); !ok {
+		return r, nil
+	}
 
 	filePath, ok := args["file_path"].(string)
 	if !ok || filePath == "" {
@@ -579,6 +588,9 @@ func HandleGetCodeActions(ctx context.Context, client *lsp.LSPClient, args map[s
 	if err := CheckInitialized(client); err != nil {
 		return types.ErrorResult(err.Error()), nil
 	}
+	if r, ok := requireCapability(client, "codeActionProvider", "code actions"); !ok {
+		return r, nil
+	}
 
 	filePath, ok := args["file_path"].(string)
 	if !ok || filePath == "" {
@@ -610,6 +622,9 @@ func HandleGetCodeActions(ctx context.Context, client *lsp.LSPClient, args map[s
 func HandleGetDocumentSymbols(ctx context.Context, client *lsp.LSPClient, args map[string]any) (types.ToolResult, error) {
 	if err := CheckInitialized(client); err != nil {
 		return types.ErrorResult(err.Error()), nil
+	}
+	if r, ok := requireCapability(client, "documentSymbolProvider", "document symbols"); !ok {
+		return r, nil
 	}
 
 	filePath, ok := args["file_path"].(string)

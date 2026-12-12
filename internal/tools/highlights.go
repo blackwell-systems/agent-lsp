@@ -20,6 +20,9 @@ func HandleGetDocumentHighlights(ctx context.Context, client *lsp.LSPClient, arg
 	if err := CheckInitialized(client); err != nil {
 		return types.ErrorResult(err.Error()), nil
 	}
+	if r, ok := requireCapability(client, "documentHighlightProvider", "document highlights"); !ok {
+		return r, nil
+	}
 
 	filePath, ok := args["file_path"].(string)
 	if !ok || filePath == "" {

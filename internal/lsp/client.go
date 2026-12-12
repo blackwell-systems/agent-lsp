@@ -1370,6 +1370,17 @@ func (c *LSPClient) MarkInitializedForTest() {
 	c.initialized = true
 }
 
+// SetCapabilityForTest declares a server capability, as an initialize
+// response or registration would.
+func (c *LSPClient) SetCapabilityForTest(key string, value any) {
+	c.capsMu.Lock()
+	defer c.capsMu.Unlock()
+	if c.capabilities == nil {
+		c.capabilities = make(map[string]any)
+	}
+	c.capabilities[key] = value
+}
+
 // KillProcessForTest kills the server process, as a crash would, without
 // the client's shutdown handling.
 func (c *LSPClient) KillProcessForTest() {

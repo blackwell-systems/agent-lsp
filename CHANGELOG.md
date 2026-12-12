@@ -14,6 +14,7 @@ The format is based on Keep a Changelog, Semantic Versioning.
   - `detect_changes` rates each changed symbol's risk from that symbol's own callers; it rated most symbols with callers in other packages "low".
   - `explore` and `explore_symbol` say when caller or reference counts were not checked (no server support, or the query failed) instead of reporting zero.
   - `run_tests` does not say "All tests pass. Safe to commit." when the run executed no tests.
+  - Navigation, hierarchy, hover, completion, signature help, highlight, inlay hint, code action, symbol and formatting tools refuse a request the language server does not support, naming the missing capability, instead of answering with an empty result that read as "nothing there" (or, for `format_range`, as "already formatted").
 
 ### Added
 - **`agent-lsp doctor --report`** prints the doctor check as a Markdown block to paste into an issue: agent-lsp version, platform, the agent-lsp environment variables in effect (secrets hidden, the home directory shown as `~`), and each language server's resolved binary, version and status.

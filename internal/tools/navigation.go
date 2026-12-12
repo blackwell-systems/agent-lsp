@@ -59,6 +59,9 @@ func HandleGetReferences(ctx context.Context, client *lsp.LSPClient, args map[st
 	if err := CheckInitialized(client); err != nil {
 		return types.ErrorResult(err.Error()), nil
 	}
+	if r, ok := requireCapability(client, "referencesProvider", "find references"); !ok {
+		return r, nil
+	}
 
 	filePath, ok := args["file_path"].(string)
 	if !ok || filePath == "" {
@@ -134,6 +137,9 @@ func HandleGoToDefinition(ctx context.Context, client *lsp.LSPClient, args map[s
 	if err := CheckInitialized(client); err != nil {
 		return types.ErrorResult(err.Error()), nil
 	}
+	if r, ok := requireCapability(client, "definitionProvider", "go to definition"); !ok {
+		return r, nil
+	}
 
 	filePath, ok := args["file_path"].(string)
 	if !ok || filePath == "" {
@@ -186,6 +192,9 @@ func HandleGoToTypeDefinition(ctx context.Context, client *lsp.LSPClient, args m
 	if err := CheckInitialized(client); err != nil {
 		return types.ErrorResult(err.Error()), nil
 	}
+	if r, ok := requireCapability(client, "typeDefinitionProvider", "go to type definition"); !ok {
+		return r, nil
+	}
 
 	filePath, ok := args["file_path"].(string)
 	if !ok || filePath == "" {
@@ -216,6 +225,9 @@ func HandleGoToTypeDefinition(ctx context.Context, client *lsp.LSPClient, args m
 func HandleGoToImplementation(ctx context.Context, client *lsp.LSPClient, args map[string]any) (types.ToolResult, error) {
 	if err := CheckInitialized(client); err != nil {
 		return types.ErrorResult(err.Error()), nil
+	}
+	if r, ok := requireCapability(client, "implementationProvider", "go to implementation"); !ok {
+		return r, nil
 	}
 
 	filePath, ok := args["file_path"].(string)
@@ -251,6 +263,9 @@ func HandleGoToImplementation(ctx context.Context, client *lsp.LSPClient, args m
 func HandleGoToDeclaration(ctx context.Context, client *lsp.LSPClient, args map[string]any) (types.ToolResult, error) {
 	if err := CheckInitialized(client); err != nil {
 		return types.ErrorResult(err.Error()), nil
+	}
+	if r, ok := requireCapability(client, "declarationProvider", "go to declaration"); !ok {
+		return r, nil
 	}
 
 	filePath, ok := args["file_path"].(string)

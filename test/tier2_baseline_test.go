@@ -188,7 +188,7 @@ var tier2Baseline = map[string]map[string]expectedTier2Status{
 		"workspace_folders":        statusPass,
 		"go_to_type_definition":    statusPass,
 		"go_to_implementation":     statusAllowedSkip, // Person is a concrete struct, no interface impls (issue #27: was a false pass on an empty graph)
-		"format_range":             statusPass,
+		"format_range":             statusAllowedSkip, // gopls declares no documentRangeFormattingProvider; the old pass was an empty "no edits" answer
 		"apply_edit":               statusAllowedSkip, // no edits on clean fixture / mutation sensitive
 		"detect_lsp_servers":       statusPass,
 		"close_document":           statusPass,

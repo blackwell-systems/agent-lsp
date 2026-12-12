@@ -1530,7 +1530,7 @@ func testGoToTypeDefinition(t *testing.T, ctx context.Context, session *mcp.Clie
 	}
 	if res.IsError {
 		return toolResult{tool: "go_to_type_definition", status: "skip",
-			detail: fmt.Sprintf("server does not support typeDefinition: %v", res.Content)}
+			detail: fmt.Sprintf("server does not support typeDefinition: %s", resultErrorText(res))}
 	}
 	text, err := textFromResult(res)
 	if err != nil {
@@ -1586,7 +1586,7 @@ func testFormatRange(t *testing.T, ctx context.Context, session *mcp.ClientSessi
 	}
 	if res.IsError {
 		return toolResult{tool: "format_range", status: "skip",
-			detail: fmt.Sprintf("server does not support rangeFormatting: %v", res.Content)}
+			detail: fmt.Sprintf("server does not support rangeFormatting: %s", resultErrorText(res))}
 	}
 	return toolResult{tool: "format_range", status: "pass"}
 }
@@ -2407,4 +2407,14 @@ func skipOrFailInCI(t *testing.T, format string, args ...any) {
 		t.Fatalf("(CI: would have skipped; failing so a broken server is not hidden) "+format, args...)
 	}
 	t.Skipf(format, args...)
+}
+
+// resultErrorText is a tool result's text, for failure details (printing
+// res.Content shows only pointers).
+func resultErrorText(res *mcp.CallToolResult) string {
+	text, err := textFromResult(res)
+	if err != nil {
+		return err.Error()
+	}
+	return text
 }

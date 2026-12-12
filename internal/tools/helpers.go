@@ -100,6 +100,22 @@ func CheckInitialized(client *lsp.LSPClient) error {
 	return nil
 }
 
+// requireCapability refuses a request the server cannot answer. Each LSP
+// getter returns an empty result when the server lacks the capability, so
+// without this check the tool reported "no implementations", "no callers" or
+// an empty hover as if the server had looked. ok is false when the
+// capability is missing, with r the error result to return.
+func requireCapability(client *lsp.LSPClient, capability, what string) (r types.ToolResult, ok bool) {
+	if client.HasCapability(capability) {
+		return types.ToolResult{}, true
+	}
+	name := client.ServerName()
+	if name == "" {
+		name = "this language server"
+	}
+	return types.ErrorResult(fmt.Sprintf("%s does not support %s (it does not declare %s), so there is no answer to give. get_server_capabilities lists what it supports.", name, what, capability)), false
+}
+
 // notInitializedMessage is the error for a query no initialized server could
 // answer. When a server was running and its process exited, it says so and
 // why, rather than only "not initialized", which read as if start_lsp had

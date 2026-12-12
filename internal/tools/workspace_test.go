@@ -19,7 +19,12 @@ import (
 // but is not connected to any real server. Use only for tests that short-circuit
 // before any LSP network call (argument validation, etc.).
 func newFakeClient() *lsp.LSPClient {
-	return lsp.NewLSPClient("/bin/echo", nil)
+	c := lsp.NewLSPClient("/bin/echo", nil)
+	// Declared so handlers reach the argument checks these tests exercise.
+	for _, cap := range []string{"documentFormattingProvider", "documentRangeFormattingProvider"} {
+		c.SetCapabilityForTest(cap, true)
+	}
+	return c
 }
 
 // --- isEmptyWorkspaceEdit ---

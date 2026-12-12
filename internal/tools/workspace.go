@@ -572,6 +572,9 @@ func HandleFormatDocument(ctx context.Context, client *lsp.LSPClient, args map[s
 	if err := CheckInitialized(client); err != nil {
 		return types.ErrorResult(err.Error()), nil
 	}
+	if r, ok := requireCapability(client, "documentFormattingProvider", "formatting"); !ok {
+		return r, nil
+	}
 
 	filePath, ok := args["file_path"].(string)
 	if !ok || filePath == "" {
@@ -609,6 +612,9 @@ func HandleFormatDocument(ctx context.Context, client *lsp.LSPClient, args map[s
 func HandleFormatRange(ctx context.Context, client *lsp.LSPClient, args map[string]any) (types.ToolResult, error) {
 	if err := CheckInitialized(client); err != nil {
 		return types.ErrorResult(err.Error()), nil
+	}
+	if r, ok := requireCapability(client, "documentRangeFormattingProvider", "range formatting"); !ok {
+		return r, nil
 	}
 
 	filePath, ok := args["file_path"].(string)
