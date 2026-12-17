@@ -3,6 +3,11 @@
 All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, Semantic Versioning.
 
+## [Unreleased]
+
+### Added
+- **F# support** ([#93](https://github.com/blackwell-systems/agent-lsp/issues/93)) through [FsAutoComplete](https://github.com/ionide/FsAutoComplete) (`dotnet tool install -g fsautocomplete`), auto-detected for `.fs`, `.fsi` and `.fsx`, with `run_build` and `run_tests` through `dotnet`, and verified in CI. agent-lsp sends FsAutoComplete `AutomaticWorkspaceInit`, without which it never loads the projects, and re-reads an open F# file by sending its content as a change, since FsAutoComplete stops checking a file that is closed and reopened. A request it answers with "No check results found" (the file is still being checked after startup) is retried for up to 30 seconds. The project must be restored (`dotnet restore`) for FsAutoComplete to load it. Requested by [@jkone27](https://github.com/jkone27).
+
 ## [0.28.0] - 2026-12-12
 
 ### Changed

@@ -146,9 +146,9 @@ type SimulationSession struct {
 	OtherBaselines map[string]DiagnosticsSnapshot
 	OtherMarks     map[string]lsp.DiagnosticsMark
 	Workspace      string
-	Language  string
-	DirtyErr  error
-	mu        sync.Mutex
+	Language       string
+	DirtyErr       error
+	mu             sync.Mutex
 }
 
 // MarkDirty sets the session to dirty state with the given error.

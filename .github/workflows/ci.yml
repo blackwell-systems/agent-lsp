@@ -276,8 +276,15 @@ jobs:
       - name: Install csharp-ls
         run: dotnet tool install -g csharp-ls
 
+      # F# via FsAutoComplete, pinned (the F# Tier-2 baseline was derived from
+      # 0.88.2). It loads a project only after it is restored.
+      - name: Install fsautocomplete and restore the F# fixture
+        run: |
+          dotnet tool install -g fsautocomplete --version 0.88.2
+          dotnet restore test/fixtures/fsharp
+
       - name: Run extended language tests
-        run: GOWORK=off go test -v -run "TestMultiLanguage/^(C|C\+\+|JavaScript|PHP|Ruby|YAML|JSON|Dockerfile|CSharp|CSS|HTML)$" ./test/ -timeout 20m
+        run: GOWORK=off go test -v -run "TestMultiLanguage/^(C|C\+\+|JavaScript|PHP|Ruby|YAML|JSON|Dockerfile|CSharp|FSharp|CSS|HTML)$" ./test/ -timeout 20m
 
   # Zig via zls
   multi-lang-zig:

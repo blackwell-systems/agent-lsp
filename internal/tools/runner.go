@@ -108,6 +108,12 @@ var runners = map[string]languageRunner{
 		testCmd:   "dotnet",
 		testArgs:  []string{"test", "--logger", "console;verbosity=detailed"},
 	},
+	"fsharp": {
+		buildCmd:  "dotnet",
+		buildArgs: []string{"build"},
+		testCmd:   "dotnet",
+		testArgs:  []string{"test", "--logger", "console;verbosity=detailed"},
+	},
 	"swift": {
 		buildCmd:  "swift",
 		buildArgs: []string{"build"},

@@ -1,8 +1,8 @@
 package lsp
 
 import (
-	"os"
 	"context"
+	"os"
 	"strings"
 	"testing"
 	"time"

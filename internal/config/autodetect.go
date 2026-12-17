@@ -35,9 +35,12 @@ var knownServers = map[string]ServerSpec{
 	"json":       {Binary: "vscode-json-language-server", Args: []string{"--stdio"}, Extensions: []string{"json"}},
 	"dockerfile": {Binary: "docker-langserver", Args: []string{"--stdio"}, Extensions: []string{"dockerfile"}},
 	"csharp":     {Binary: "csharp-ls", Args: nil, Extensions: []string{"cs", "csx"}},
-	"java":       {Binary: "jdtls", Args: nil, Extensions: []string{"java"}},
-	"kotlin":     {Binary: "kotlin-language-server", Args: nil, Extensions: []string{"kt", "kts"}},
-	"php":        {Binary: "intelephense", Args: []string{"--stdio"}, Extensions: []string{"php", "phtml"}},
+	// F# via FsAutoComplete (dotnet tool install -g fsautocomplete); agent-lsp
+	// sends it AutomaticWorkspaceInit so it loads the projects itself.
+	"fsharp": {Binary: "fsautocomplete", Args: nil, Extensions: []string{"fs", "fsi", "fsx"}},
+	"java":   {Binary: "jdtls", Args: nil, Extensions: []string{"java"}},
+	"kotlin": {Binary: "kotlin-language-server", Args: nil, Extensions: []string{"kt", "kts"}},
+	"php":    {Binary: "intelephense", Args: []string{"--stdio"}, Extensions: []string{"php", "phtml"}},
 	// MQL4/MQL5 via mql-language-server. LanguageID "mql" is intentionally not
 	// "mql4"/"mql5": the server treats an unrecognized languageId as unknown and
 	// resolves the dialect per file (extension, includer edges, content sniffing),

@@ -1256,8 +1256,27 @@ func (c *LSPClient) SendRequest(ctx context.Context, method string, params any) 
 // and ServerCancelled (-32802).
 func isRetriggerable(err error) bool {
 	var rpcErr *RPCError
-	return errors.As(err, &rpcErr) && (rpcErr.Code == -32801 || rpcErr.Code == -32802)
+	if !errors.As(err, &rpcErr) {
+		return false
+	}
+	if rpcErr.Code == -32801 || rpcErr.Code == -32802 {
+		return true
+	}
+	return isNotYetChecked(err)
 }
+
+// isNotYetChecked reports FsAutoComplete's answer for a file it has not
+// type-checked yet (right after startup, while it loads the projects): an
+// internal error instead of ContentModified, meaning the same "send again
+// shortly". A cold project's first check takes longer than the usual retry
+// budget, so sendRequest keeps retrying it for up to notYetCheckedBudget.
+func isNotYetChecked(err error) bool {
+	var rpcErr *RPCError
+	return errors.As(err, &rpcErr) && rpcErr.Code == -32603 && strings.Contains(rpcErr.Message, "No check results found")
+}
+
+// notYetCheckedBudget bounds the retries of a not-yet-checked answer.
+var notYetCheckedBudget = 30 * time.Second
 
 // retriggerDelays is how long sendRequest waits before each retry of a
 // retriggerable answer: about six seconds in all.
@@ -1276,6 +1295,7 @@ func (c *LSPClient) sendRequest(ctx context.Context, method string, params any) 
 	if method == "workspace/executeCommand" {
 		return result, err
 	}
+	start := time.Now()
 	for _, delay := range retriggerDelays {
 		if !isRetriggerable(err) {
 			break
@@ -1284,6 +1304,14 @@ func (c *LSPClient) sendRequest(ctx context.Context, method string, params any) 
 		case <-ctx.Done():
 			return nil, err
 		case <-time.After(delay):
+		}
+		result, err = c.sendRequestOnce(ctx, method, params)
+	}
+	for isNotYetChecked(err) && time.Since(start) < notYetCheckedBudget {
+		select {
+		case <-ctx.Done():
+			return nil, err
+		case <-time.After(2 * time.Second):
 		}
 		result, err = c.sendRequestOnce(ctx, method, params)
 	}
@@ -1446,6 +1474,10 @@ func (discardWriteCloser) Close() error { return nil }
 // isJDTLS reports whether the server binary appears to be Eclipse jdtls.
 // Checks the binary name for "jdtls" (covers /usr/local/bin/jdtls and
 // wrapper scripts named jdtls).
+func (c *LSPClient) isFsAutoComplete() bool {
+	return strings.EqualFold(strings.TrimSuffix(filepath.Base(c.serverPath), ".exe"), "fsautocomplete")
+}
+
 func (c *LSPClient) isJDTLS() bool {
 	base := filepath.Base(c.serverPath)
 	return strings.Contains(strings.ToLower(base), "jdtls")
@@ -1658,6 +1690,14 @@ func (c *LSPClient) Initialize(ctx context.Context, rootDir string) error {
 	// it (see PrefersPullDiagnostics). gopls keeps publishing as before.
 	if c.isGopls() {
 		initParams["initializationOptions"] = map[string]any{"pullDiagnostics": true}
+	}
+
+	// FsAutoComplete (F#) loads the projects in the workspace only when the
+	// client asks it to (Ionide sends fsharp/workspacePeek and
+	// fsharp/workspaceLoad). Without AutomaticWorkspaceInit every request
+	// fails with "Couldn't find <file> in LoadedProjects".
+	if c.isFsAutoComplete() {
+		initParams["initializationOptions"] = map[string]any{"AutomaticWorkspaceInit": true}
 	}
 
 	// jdtls (Java) needs initializationOptions with settings and
@@ -2517,6 +2557,8 @@ func languageIDFromURI(uri string) string {
 			return "ruby"
 		case "cs":
 			return "csharp"
+		case "fs", "fsi", "fsx":
+			return "fsharp"
 		case "kt", "kts":
 			return "kotlin"
 		case "ml", "mli":
@@ -2549,6 +2591,19 @@ func (c *LSPClient) ReopenDocument(ctx context.Context, uri string) error {
 			return fmt.Errorf("ReopenDocument: URI not tracked and disk read failed for %s: %w", uri, readErr)
 		}
 		return c.OpenDocument(ctx, uri, string(data), languageIDFromURI(uri))
+	}
+
+	// FsAutoComplete drops a closed file's check results and does not check
+	// it again when it is reopened, so after a close and open every hover or
+	// definition request failed with "No check results found" and no
+	// diagnostics were published. Send the disk content as a full change
+	// instead, which it checks.
+	if c.isFsAutoComplete() {
+		data, err := os.ReadFile(meta.filePath)
+		if err != nil {
+			return fmt.Errorf("reopen read %s: %w", meta.filePath, err)
+		}
+		return c.OpenDocument(ctx, uri, string(data), meta.languageID)
 	}
 
 	// didClose without removing metadata.

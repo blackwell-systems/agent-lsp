@@ -21,8 +21,8 @@ func (r *extResolver) ClientForFile(p string) *lsp.LSPClient {
 	}
 	return r.other
 }
-func (r *extResolver) DefaultClient() *lsp.LSPClient       { return r.other }
-func (r *extResolver) AllClients() []*lsp.LSPClient        { return []*lsp.LSPClient{r.header, r.other} }
+func (r *extResolver) DefaultClient() *lsp.LSPClient      { return r.other }
+func (r *extResolver) AllClients() []*lsp.LSPClient       { return []*lsp.LSPClient{r.header, r.other} }
 func (r *extResolver) Shutdown(ctx context.Context) error { return nil }
 
 func TestRouteSessionClient(t *testing.T) {

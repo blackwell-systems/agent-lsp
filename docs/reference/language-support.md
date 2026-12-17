@@ -17,6 +17,7 @@
 | JSON | `vscode-json-language-server` | `npm i -g vscode-langservers-extracted` |
 | Dockerfile | `docker-langserver` | `npm i -g dockerfile-language-server-nodejs` |
 | C# | `csharp-ls` | `dotnet tool install -g csharp-ls` |
+| F# | `fsautocomplete` | `dotnet tool install -g fsautocomplete` (the project must be restored: `dotnet restore`) |
 | Kotlin | `kotlin-language-server` | [GitHub releases](https://github.com/fwcd/kotlin-language-server/releases) (1.3.13 runs on Java 21) |
 | Lua | `lua-language-server` | [GitHub releases](https://github.com/LuaLS/lua-language-server/releases) |
 | MQL4 / MQL5 | `mql-lsp-server` | [GitHub releases](https://github.com/davalillo/mql-language-server/releases) |
@@ -42,7 +43,7 @@ TypeScript 7 ships without `tsserver`, which typescript-language-server needs, s
 
 ### Auto-detection coverage
 
-Running agent-lsp with no arguments (or `--auto`) auto-detects only the servers listed in `internal/config/autodetect.go`: `gopls` (Go), `typescript-language-server` (TypeScript, JavaScript), `pyright-langserver` (Python, or Astral's `ty server` when Pyright is not installed), `rust-analyzer` (Rust), `clangd` (C, C++), `solargraph` (Ruby), `yaml-language-server` (YAML), `vscode-json-language-server` (JSON), `docker-langserver` (Dockerfile), `csharp-ls` (C#), `jdtls` (Java), `kotlin-language-server` (Kotlin), `intelephense` (PHP), `mql-lsp-server` (MQL4/MQL5), `cl-lsp` (Common Lisp), and for SQL `postgres-language-server` (started with `lsp-proxy`), falling back to `sqls` when it is not installed.
+Running agent-lsp with no arguments (or `--auto`) auto-detects only the servers listed in `internal/config/autodetect.go`: `gopls` (Go), `typescript-language-server` (TypeScript, JavaScript), `pyright-langserver` (Python, or Astral's `ty server` when Pyright is not installed), `rust-analyzer` (Rust), `clangd` (C, C++), `solargraph` (Ruby), `yaml-language-server` (YAML), `vscode-json-language-server` (JSON), `docker-langserver` (Dockerfile), `csharp-ls` (C#), `fsautocomplete` (F#), `jdtls` (Java), `kotlin-language-server` (Kotlin), `intelephense` (PHP), `mql-lsp-server` (MQL4/MQL5), `cl-lsp` (Common Lisp), and for SQL `postgres-language-server` (started with `lsp-proxy`), falling back to `sqls` when it is not installed.
 
 Every other language in the table above needs an explicit server: pass `language:binary` arguments (for example `agent-lsp lua:lua-language-server`, with extra server args after commas: `css:vscode-css-language-server,--stdio`), or a config file with `--config /path/to/lsp-mcp.json` (or `--merge-config` to overlay it on the auto-detected servers).
 
@@ -103,7 +104,7 @@ command. Verify with `agent-lsp doctor`.
 
 ## CI tool coverage matrix
 
-Tier 1 (`start_lsp`, `open_document`, `get_diagnostics`, `inspect_symbol`) verified for all 33 languages (MongoDB is checked through completion, the only feature its server offers). Tier 2: 34 additional tools.
+Tier 1 (`start_lsp`, `open_document`, `get_diagnostics`, `inspect_symbol`) verified for all 34 languages (MongoDB is checked through completion, the only feature its server offers). Tier 2: 34 additional tools.
 
 The cells below are generated from CI's own results (the summary table `TestMultiLanguage` prints), not written by hand: `pass` passed, `—` was skipped because the server does not support the feature or the test has no fixture position for it, `fail` failed. Regenerate after a CI run with `gh run view <run-id> --log > ci.log && python3 scripts/update-coverage-matrix.py ci.log`.
 
@@ -151,7 +152,7 @@ See [ci-notes.md](../architecture/ci-notes.md) for per-language CI quirks.
 
 ---
 
-## Current (33 languages, CI-verified)
+## Current (34 languages, CI-verified)
 
 **stable** = all Tier 1 tools pass CI. **experimental** = server works but CI results are informational.
 
@@ -172,6 +173,7 @@ See [ci-notes.md](../architecture/ci-notes.md) for per-language CI quirks.
 | JSON | vscode-json-language-server | stable (hover and diagnostics need a JSON schema; the fixture names one with `$schema`) |
 | Dockerfile | docker-langserver | stable |
 | C# | csharp-ls | stable |
+| F# | FsAutoComplete | stable |
 | Kotlin | kotlin-language-server | stable |
 | Lua | lua-language-server | stable |
 | Luau | luau-lsp | stable |
@@ -201,7 +203,7 @@ See [ci-notes.md](../architecture/ci-notes.md) for per-language CI quirks.
 |---|---|---|
 | `multi-lang-core` | Go, TypeScript, Python (Pyright and ty), Rust, Kotlin | ubuntu-latest |
 | `multi-lang-java` | Java | ubuntu-latest (continue-on-error) |
-| `multi-lang-extended` | C, C++, JavaScript, PHP, Ruby, YAML, JSON, Dockerfile, C#, CSS, HTML | ubuntu-latest |
+| `multi-lang-extended` | C, C++, JavaScript, PHP, Ruby, YAML, JSON, Dockerfile, C#, F#, CSS, HTML | ubuntu-latest |
 | `multi-lang-zig` | Zig | ubuntu-latest |
 | `multi-lang-terraform` | Terraform | ubuntu-latest |
 | `multi-lang-lua` | Lua | ubuntu-latest |
@@ -288,8 +290,8 @@ Each new language needs three things:
 
 | Tier | Languages | Count |
 |---|---|---|
-| Current | TypeScript, Python, Go, Rust, Java, C, PHP, C++, JavaScript, Ruby, YAML, JSON, Dockerfile, C#, Kotlin, Lua, Luau, Swift, Zig, CSS, HTML, Terraform, Scala, Gleam, Elixir, Prisma, SQL, Clojure, Common Lisp, Nix, Dart, MongoDB, MQL | **33** |
+| Current | TypeScript, Python, Go, Rust, Java, C, PHP, C++, JavaScript, Ruby, YAML, JSON, Dockerfile, C#, F#, Kotlin, Lua, Luau, Swift, Zig, CSS, HTML, Terraform, Scala, Gleam, Elixir, Prisma, SQL, Clojure, Common Lisp, Nix, Dart, MongoDB, MQL | **33** |
 | Tier 3 candidates | Bash | 1 |
 | **Potential total** | | **34** |
 
-The 33-language set covers systems, web, JVM, scripting, infrastructure, config, functional (Clojure, Common Lisp), schema, query, document-database, Nix/functional-package-manager, and MQL (MetaTrader) domains.
+The 34-language set covers systems, web, JVM, scripting, infrastructure, config, functional (Clojure, Common Lisp), schema, query, document-database, Nix/functional-package-manager, and MQL (MetaTrader) domains.

@@ -395,6 +395,10 @@ func runLanguageTest(t *testing.T, binaryPath string, lang langConfig) langTestR
 	if lang.id == "java" || lang.id == "scala" {
 		startArgs["ready_timeout_seconds"] = float64(240)
 	}
+	// FsAutoComplete loads and type-checks the projects after initialize.
+	if lang.id == "fsharp" {
+		startArgs["ready_timeout_seconds"] = float64(120)
+	}
 	res, err := callTool(ctx, session, "start_lsp", startArgs)
 	if err != nil {
 		t.Errorf("[%s] start_lsp failed: %v", lang.name, err)

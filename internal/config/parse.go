@@ -43,6 +43,7 @@ var extensionMap = map[string][]string{
 	"cpp":        {"cpp", "cc", "cxx", "c++", "hpp", "hxx"},
 	"c":          {"c", "h"},
 	"csharp":     {"cs", "csx"},
+	"fsharp":     {"fs", "fsi", "fsx"},
 	"ruby":       {"rb", "rake", "gemspec"},
 	"php":        {"php", "phtml"},
 	"swift":      {"swift"},

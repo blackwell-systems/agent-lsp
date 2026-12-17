@@ -116,3 +116,14 @@ func TestSendRequest_DoesNotRetryCommandsOrOtherErrors(t *testing.T) {
 		t.Errorf("internal error retried: %d attempts", got)
 	}
 }
+
+// FsAutoComplete's "No check results found" (a file not type-checked yet) is
+// retried like ContentModified.
+func TestIsRetriggerable_FsAutoCompleteNoCheckResults(t *testing.T) {
+	if !isRetriggerable(&RPCError{Code: -32603, Message: "No check results found for /x/a.fs"}) {
+		t.Error("FsAutoComplete not-yet-checked answer is not retried")
+	}
+	if isRetriggerable(&RPCError{Code: -32603, Message: "boom"}) {
+		t.Error("a plain internal error is retried")
+	}
+}

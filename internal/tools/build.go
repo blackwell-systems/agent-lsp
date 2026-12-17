@@ -288,11 +288,15 @@ func FindTestFiles(_ context.Context, root, lang, sourceFile string) (TestFileRe
 		// Tests are inline in Rust source files.
 		testFiles = []string{absSource}
 
-	case "csharp":
+	case "csharp", "fsharp":
+		ext := ".cs"
+		if lang == "fsharp" {
+			ext = ".fs"
+		}
 		var found []string
 		csPatterns := []string{
-			filepath.Join(dir, "*Test*.cs"),
-			filepath.Join(dir, "*Tests.cs"),
+			filepath.Join(dir, "*Test*"+ext),
+			filepath.Join(dir, "*Tests"+ext),
 		}
 		for _, p := range csPatterns {
 			m, _ := filepath.Glob(p)
@@ -519,7 +523,8 @@ func parseBuildErrors(lang string, output []byte) []BuildError {
 			})
 		}
 
-	case "csharp":
+	case "csharp", "fsharp":
+		// F# reports errors in the same form: file(line,col): error FS0001: ...
 		for _, line := range lines {
 			m := reBuildCSharp.FindStringSubmatch(line)
 			if m == nil {
@@ -614,7 +619,7 @@ func parseTestFailures(lang, root string, output []byte) []TestFailure {
 	case "python":
 		failures = parsePythonTestFailures(output)
 
-	case "csharp":
+	case "csharp", "fsharp":
 		failures = parseDotnetTestFailures(output)
 
 	case "swift":

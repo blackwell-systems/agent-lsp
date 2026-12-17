@@ -295,9 +295,32 @@ var tier2Baseline = map[string]map[string]expectedTier2Status{
 	"Dockerfile": defaultAllowedSkip(nil),
 	"C#":         defaultAllowedSkip(nil),
 	"CSharp":     defaultAllowedSkip(nil),
-	"Kotlin":     defaultAllowedSkip(nil),
-	"Lua":        defaultAllowedSkip(nil),
-	"Swift":      defaultAllowedSkip(nil),
+	// F# (FsAutoComplete 0.88.2), verified locally: the navigation, symbol,
+	// rename and diagnostics tools pass and are pinned. Formatting needs the
+	// Fantomas tool, which CI does not install; declaration, type hierarchy,
+	// signature help and inlay hints gave no answer at the fixture positions.
+	"FSharp": defaultAllowedSkip(map[string]expectedTier2Status{
+		"list_symbols":            statusPass,
+		"go_to_definition":        statusPass,
+		"find_references":         statusPass,
+		"get_completions":         statusPass,
+		"find_symbol":             statusPass,
+		"inspect_symbol":          statusPass,
+		"find_callers":            statusPass,
+		"get_document_highlights": statusPass,
+		"get_semantic_tokens":     statusPass,
+		"prepare_rename":          statusPass,
+		"rename_symbol":           statusPass,
+		"go_to_type_definition":   statusPass,
+		"go_to_implementation":    statusPass,
+		"suggest_fixes":           statusPass,
+		"get_symbol_source":       statusPass,
+		"get_server_capabilities": statusPass,
+		"workspace_folders":       statusPass,
+	}),
+	"Kotlin": defaultAllowedSkip(nil),
+	"Lua":    defaultAllowedSkip(nil),
+	"Swift":  defaultAllowedSkip(nil),
 
 	// Zig: documented real failure — find_symbol (workspace) fails.
 	"Zig": defaultAllowedSkip(map[string]expectedTier2Status{
