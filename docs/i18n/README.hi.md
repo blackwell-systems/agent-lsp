@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="#tools"><img src="https://img.shields.io/badge/CI--verified_tools-65%2F65-brightgreen.svg" alt="CI Coverage"></a>
-  <a href="#multi-language-support"><img src="https://img.shields.io/badge/languages-33_CI--verified-brightgreen.svg" alt="Languages"></a>
+  <a href="#multi-language-support"><img src="https://img.shields.io/badge/languages-34_CI--verified-brightgreen.svg" alt="Languages"></a>
   <a href="https://github.com/blackwell-systems/mcp-assert"><img src="https://raw.githubusercontent.com/blackwell-systems/mcp-assert/main/assets/badge-passing.svg?v=3" alt="mcp-assert: passing" height="20"></a>
   <a href="https://agentskills.io"><img src="../../assets/badge-agentskills.svg" alt="Agent Skills"></a>
   <a href="https://github.com/blackwell-systems/agent-lsp"><img src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/blackwell-systems/agent-lsp/badges/assets/downloads-badge.json" alt="downloads"></a>
@@ -17,7 +17,7 @@
   <a href="https://github.com/blackwell-systems"><img src="https://raw.githubusercontent.com/blackwell-systems/blackwell-docs-theme/main/badge-trademark.svg" alt="Blackwell Systems"></a>
 </p>
 
-**AI एजेंट्स के लिए कोड इंटेलिजेंस इंफ्रास्ट्रक्चर।** 66 टूल, 32 CI-सत्यापित भाषाएँ, 24 एजेंट वर्कफ़्लो। एकल Go बाइनरी।
+**AI एजेंट्स के लिए कोड इंटेलिजेंस इंफ्रास्ट्रक्चर।** 66 टूल, 34 CI-सत्यापित भाषाएँ, 24 एजेंट वर्कफ़्लो। एकल Go बाइनरी।
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/blackwell-systems/agent-lsp/main/install.sh | sh && agent-lsp init
@@ -82,7 +82,7 @@ agent-lsp एक **MCP सर्वर** है जो मौजूदा LSP �
 
 हर दूसरा MCP-LSP कार्यान्वयन समर्थित भाषाओं को एक कॉन्फ़िग फ़ाइल में सूचीबद्ध करता है। उनमें से कोई भी यह सत्यापित करने के लिए CI में वास्तविक लैंग्वेज सर्वर नहीं चलाता कि वह काम करता है।
 
-agent-lsp की CI हर push पर वास्तविक फ़िक्स्चर कोडबेस के विरुद्ध **32 वास्तविक लैंग्वेज सर्वर** चलाती है: Go, Python, TypeScript, Rust, Java, C, C++, C#, Ruby, PHP, Kotlin, Swift, Scala, Zig, Lua, Elixir, Gleam, Clojure, Dart, Terraform, Nix, Prisma, SQL, MongoDB, MQL, और अधिक। जब हम कहते हैं "gopls के साथ काम करता है", तो यह एक सत्यापित, स्वचालित दावा है, कोई आशा नहीं।
+agent-lsp की CI हर push पर वास्तविक फ़िक्स्चर कोडबेस के विरुद्ध **34 वास्तविक लैंग्वेज सर्वर** चलाती है: Go, Python, TypeScript, Rust, Java, C, C++, C#, F#, Ruby, PHP, Kotlin, Swift, Scala, Zig, Lua, Elixir, Gleam, Clojure, Dart, Terraform, Nix, Prisma, SQL, MongoDB, MQL, और अधिक। जब हम कहते हैं "gopls के साथ काम करता है", तो यह एक सत्यापित, स्वचालित दावा है, कोई आशा नहीं।
 
 ### स्पेक्युलेटिव निष्पादन
 
@@ -318,7 +318,7 @@ go install github.com/blackwell-systems/agent-lsp/cmd/agent-lsp@latest
 | C / C++ | `clangd` | `apt install clangd` / `brew install llvm` |
 | Ruby | `solargraph` | `gem install solargraph` |
 
-32 समर्थित भाषाओं की पूर्ण सूची [docs/reference/language-support.md](../../docs/reference/language-support.md) में।
+34 समर्थित भाषाओं की पूर्ण सूची [docs/reference/language-support.md](../../docs/reference/language-support.md) में।
 
 ### चरण 3: सेटअप सत्यापित करें
 
@@ -399,7 +399,7 @@ start_lsp(root_dir="/your/project")
 | क्षमता | विवरण |
 |------------|---------|
 | टूल | **65** |
-| भाषाएँ (CI-सत्यापित) | **32**, हर push पर एंड-टू-एंड इंटीग्रेशन टेस्ट |
+| भाषाएँ (CI-सत्यापित) | **34**, हर push पर एंड-टू-एंड इंटीग्रेशन टेस्ट |
 | एजेंट वर्कफ़्लो (स्किल) | **24**, नामित बहु-चरणीय प्रक्रियाएँ, MCP `prompts/list` के माध्यम से खोजने योग्य |
 | स्पेक्युलेटिव निष्पादन | **8 टूल**, डिस्क पर लिखने से पहले बदलावों का सिमुलेशन |
 | फ़ेज़ प्रवर्तन | **4 स्किल**, रनटाइम क्रम-रहित टूल कॉल को पुनर्प्राप्ति मार्गदर्शन के साथ अवरुद्ध करता है |
@@ -422,9 +422,9 @@ start_lsp(root_dir="/your/project")
 
 ## बहु-भाषा समर्थन
 
-32 भाषाएँ, हर CI रन पर वास्तविक लैंग्वेज सर्वरों के विरुद्ध एंड-टू-एंड CI-सत्यापित। कोई अन्य MCP-LSP कार्यान्वयन CI में एक भी भाषा का परीक्षण नहीं करता।
+34 भाषाएँ, हर CI रन पर वास्तविक लैंग्वेज सर्वरों के विरुद्ध एंड-टू-एंड CI-सत्यापित। कोई अन्य MCP-LSP कार्यान्वयन CI में एक भी भाषा का परीक्षण नहीं करता।
 
-Go, Python, TypeScript, Rust, Java, C, C++, C#, Ruby, PHP, Kotlin, Swift, Scala, Zig, Lua, Elixir, Gleam, Clojure, Dart, Terraform, Nix, Prisma, SQL, MongoDB, JavaScript, YAML, JSON, Dockerfile, CSS, HTML, MQL।
+Go, Python, TypeScript, Rust, Java, C, C++, C#, F#, Ruby, PHP, Kotlin, Swift, Scala, Zig, Lua, Elixir, Gleam, Clojure, Dart, Terraform, Nix, Prisma, SQL, MongoDB, JavaScript, YAML, JSON, Dockerfile, CSS, HTML, MQL।
 
 पूर्ण कवरेज मैट्रिक्स के लिए [docs/reference/language-support.md](../../docs/reference/language-support.md) देखें।
 
