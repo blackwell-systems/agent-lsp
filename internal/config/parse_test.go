@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/blackwell-systems/agent-lsp/internal/config"
+	"slices"
 )
 
 func TestParseArgs_Legacy(t *testing.T) {
@@ -58,20 +59,14 @@ func TestParseArgs_MultiArg(t *testing.T) {
 	}
 
 	tsEntry := result.Config.Servers[1]
-	if len(tsEntry.Extensions) != 2 {
-		t.Errorf("expected typescript extensions=[ts,tsx], got %v", tsEntry.Extensions)
+	wantTS := []string{"ts", "tsx", "mts", "cts"}
+	if len(tsEntry.Extensions) != len(wantTS) {
+		t.Errorf("expected typescript extensions=%v, got %v", wantTS, tsEntry.Extensions)
 	}
-	foundTS, foundTSX := false, false
-	for _, ext := range tsEntry.Extensions {
-		if ext == "ts" {
-			foundTS = true
+	for _, want := range wantTS {
+		if !slices.Contains(tsEntry.Extensions, want) {
+			t.Errorf("expected %q in typescript extensions, got %v", want, tsEntry.Extensions)
 		}
-		if ext == "tsx" {
-			foundTSX = true
-		}
-	}
-	if !foundTS || !foundTSX {
-		t.Errorf("expected ts and tsx in extensions, got %v", tsEntry.Extensions)
 	}
 }
 

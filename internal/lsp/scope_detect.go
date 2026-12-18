@@ -90,9 +90,9 @@ func sourceExtensions(languageID string) []string {
 	case "python":
 		return []string{".py"}
 	case "typescript", "typescriptreact":
-		return []string{".ts", ".tsx"}
+		return []string{".ts", ".tsx", ".mts", ".cts"}
 	case "javascript", "javascriptreact":
-		return []string{".js", ".jsx"}
+		return []string{".js", ".jsx", ".mjs", ".cjs"}
 	default:
 		return nil
 	}
@@ -291,7 +291,12 @@ func parseTSImportsInDir(dir string) []string {
 	if err != nil {
 		return nil
 	}
-	exts := map[string]bool{".ts": true, ".tsx": true, ".js": true, ".jsx": true}
+	exts := make(map[string]bool)
+	for _, lang := range []string{"typescript", "javascript"} {
+		for _, ext := range sourceExtensions(lang) {
+			exts[ext] = true
+		}
+	}
 	for _, e := range entries {
 		if e.IsDir() {
 			continue

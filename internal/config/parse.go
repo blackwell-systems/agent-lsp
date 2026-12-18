@@ -35,7 +35,7 @@ type ParseResult struct {
 // Based on mcp-lsp-bridge convention.
 var extensionMap = map[string][]string{
 	"go":         {"go"},
-	"typescript": {"ts", "tsx"},
+	"typescript": {"ts", "tsx", "mts", "cts"},
 	"javascript": {"js", "jsx", "mjs", "cjs"},
 	"python":     {"py", "pyw"},
 	"rust":       {"rs"},

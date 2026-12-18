@@ -2525,53 +2525,12 @@ func (c *LSPClient) LanguageIDForFile(filePath string) string {
 	return LanguageIDFromPath(filePath)
 }
 
-// languageIDFromURI infers a language ID from a file:// URI by extension.
-// Mirrors the extension→language mapping in internal/lsp/manager.go inferLanguageID.
-// Falls back to "plaintext" for unknown extensions.
+// languageIDFromURI infers a language ID from the extension of the path a
+// file:// URI names. The query and fragment are not part of that path, so a
+// dot inside them cannot pass for an extension. Falls back to "plaintext" for
+// unknown extensions.
 func languageIDFromURI(uri string) string {
-	// Strip query/fragment and extract path.
-	lower := strings.ToLower(uri)
-	// Find last dot after the last slash.
-	if idx := strings.LastIndex(lower, "."); idx >= 0 {
-		ext := lower[idx+1:]
-		// Strip any fragment or query suffix.
-		if end := strings.IndexAny(ext, "?#"); end >= 0 {
-			ext = ext[:end]
-		}
-		switch ext {
-		case "gleam":
-			return "gleam"
-		case "go":
-			return "go"
-		case "ts", "tsx":
-			return "typescript"
-		case "js", "jsx":
-			return "javascript"
-		case "py":
-			return "python"
-		case "rs":
-			return "rust"
-		case "hs", "lhs":
-			return "haskell"
-		case "rb":
-			return "ruby"
-		case "cs":
-			return "csharp"
-		case "fs", "fsi", "fsx":
-			return "fsharp"
-		case "kt", "kts":
-			return "kotlin"
-		case "ml", "mli":
-			return "ocaml"
-		case "c":
-			return "c"
-		case "cpp", "cc", "cxx":
-			return "cpp"
-		case "java":
-			return "java"
-		}
-	}
-	return "plaintext"
+	return LanguageIDFromPath(uripkg.URIToPath(uri))
 }
 
 // ReopenDocument closes (didClose without removing metadata), re-reads from disk, re-opens.
