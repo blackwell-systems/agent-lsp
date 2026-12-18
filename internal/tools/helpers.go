@@ -105,13 +105,18 @@ func CheckInitialized(client *lsp.LSPClient) error {
 // without this check the tool reported "no implementations", "no callers" or
 // an empty hover as if the server had looked. ok is false when the
 // capability is missing, with r the error result to return.
-func requireCapability(client *lsp.LSPClient, capability, what string) (r types.ToolResult, ok bool) {
-	if client.HasCapability(capability) {
+func requireCapability(ctx context.Context, client *lsp.LSPClient, capability, what string) (r types.ToolResult, ok bool) {
+	if client.AwaitCapability(ctx, capability) {
 		return types.ToolResult{}, true
 	}
 	name := client.ServerName()
 	if name == "" {
 		name = "this language server"
+	}
+	if client.HasActiveProgress() {
+		// jdtls and others register features only once the project import
+		// ends, so this is not yet "unsupported".
+		return types.ErrorResult(fmt.Sprintf("%s has not declared support for %s yet (%s) and is still loading the workspace; some servers add features only when that finishes. Retry shortly, or call start_lsp with ready_timeout_seconds to wait.", name, what, capability)), false
 	}
 	return types.ErrorResult(fmt.Sprintf("%s does not support %s (it does not declare %s), so there is no answer to give. get_server_capabilities lists what it supports.", name, what, capability)), false
 }

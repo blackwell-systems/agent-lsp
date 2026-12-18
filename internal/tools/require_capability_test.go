@@ -23,7 +23,7 @@ func TestRequireCapability_RefusesInsteadOfEmpty(t *testing.T) {
 	}
 
 	c.SetCapabilityForTest("implementationProvider", true)
-	if _, ok := requireCapability(c, "implementationProvider", "go to implementation"); !ok {
+	if _, ok := requireCapability(context.Background(), c, "implementationProvider", "go to implementation"); !ok {
 		t.Fatal("refused although the capability is declared")
 	}
 }

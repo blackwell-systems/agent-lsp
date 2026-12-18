@@ -908,7 +908,7 @@ call that answers "what did I break?" without manually listing changed files.
     { "name": "ServeHTTP", "file": "pkg/handler.go", "line": 42, "risk": "high" }
   ],
   "non_test_callers": [
-    { "name": "ServeHTTP", "file": "cmd/server/main.go", "line": 15 }
+    { "name": "main", "file": "cmd/server/main.go", "line": 15 }
   ],
   "scope": "staged"
 }
@@ -920,7 +920,8 @@ well.
 
 **Notes**
 
-- Risk classification is added to each `changed_symbols` entry in JSON mode only: `"high"` (callers from multiple packages), `"medium"` (callers from the same package only), `"low"` (zero non-test callers). In the default GCF format, `detect_changes` returns the `blast_radius` graph as is, without `risk`, `changed_files`, or `scope`.
+- Risk comes from each symbol's own callers: `"high"` (a non-test caller in another directory), `"medium"` (non-test callers in the same directory only), `"low"` (no non-test callers), `"unknown"` (the reference query failed or timed out, so the callers are not known; see `warnings`).
+- In JSON, `risk` is on each `changed_symbols` and `affected_symbols` entry. In the default GCF format, the `blast_radius` graph is followed by a `## Risk` text section listing high, unknown and medium symbols and counting the low ones.
 - Filters out non-source files (plaintext, deleted) before analysis.
 - Delegates to `blast_radius` internally, so results benefit from the persistent reference cache.
 

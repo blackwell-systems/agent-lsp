@@ -496,7 +496,7 @@ func HandleGetInfoOnLocation(ctx context.Context, client *lsp.LSPClient, args ma
 	if err := CheckInitialized(client); err != nil {
 		return types.ErrorResult(err.Error()), nil
 	}
-	if r, ok := requireCapability(client, "hoverProvider", "hover"); !ok {
+	if r, ok := requireCapability(ctx, client, "hoverProvider", "hover"); !ok {
 		return r, nil
 	}
 
@@ -530,7 +530,7 @@ func HandleGetCompletions(ctx context.Context, client *lsp.LSPClient, args map[s
 	if err := CheckInitialized(client); err != nil {
 		return types.ErrorResult(err.Error()), nil
 	}
-	if r, ok := requireCapability(client, "completionProvider", "completions"); !ok {
+	if r, ok := requireCapability(ctx, client, "completionProvider", "completions"); !ok {
 		return r, nil
 	}
 
@@ -565,7 +565,7 @@ func HandleGetSignatureHelp(ctx context.Context, client *lsp.LSPClient, args map
 	if err := CheckInitialized(client); err != nil {
 		return types.ErrorResult(err.Error()), nil
 	}
-	if r, ok := requireCapability(client, "signatureHelpProvider", "signature help"); !ok {
+	if r, ok := requireCapability(ctx, client, "signatureHelpProvider", "signature help"); !ok {
 		return r, nil
 	}
 
@@ -600,7 +600,7 @@ func HandleGetCodeActions(ctx context.Context, client *lsp.LSPClient, args map[s
 	if err := CheckInitialized(client); err != nil {
 		return types.ErrorResult(err.Error()), nil
 	}
-	if r, ok := requireCapability(client, "codeActionProvider", "code actions"); !ok {
+	if r, ok := requireCapability(ctx, client, "codeActionProvider", "code actions"); !ok {
 		return r, nil
 	}
 
@@ -635,7 +635,7 @@ func HandleGetDocumentSymbols(ctx context.Context, client *lsp.LSPClient, args m
 	if err := CheckInitialized(client); err != nil {
 		return types.ErrorResult(err.Error()), nil
 	}
-	if r, ok := requireCapability(client, "documentSymbolProvider", "document symbols"); !ok {
+	if r, ok := requireCapability(ctx, client, "documentSymbolProvider", "document symbols"); !ok {
 		return r, nil
 	}
 

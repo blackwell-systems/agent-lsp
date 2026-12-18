@@ -6,7 +6,6 @@ package tools
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -145,85 +144,96 @@ func HandleDetectChanges(ctx context.Context, client *lsp.LSPClient, args map[st
 		return types.TextResult(`{"changed_files":[],"affected_symbols":[],"summary":"No recognized source files among changed files."}`), nil
 	}
 
-	// Delegate to blast_radius.
-	impactArgs := map[string]any{
+	// Delegate to blast_radius's analysis.
+	ci, errResult := analyzeChangeImpact(ctx, client, map[string]any{
 		"changed_files": toAnySlice(filtered),
+	})
+	if errResult != nil {
+		return *errResult, nil
 	}
-	impactResult, err := HandleGetChangeImpact(ctx, client, impactArgs)
-	if err != nil {
-		return impactResult, err
-	}
-	if impactResult.IsError {
-		return impactResult, nil
-	}
+	ci.rateRisk()
 
-	// Graph-profile: blast_radius already produced a graph payload.
-	// Risk classification is not applicable in graph mode; return as-is.
+	const hint = "Review high-risk symbols before committing. Use blast_radius on specific files for detailed analysis."
 	if OutputFormatFromContext(ctx) == "gcf" {
-		return appendHint(impactResult, "Review high-risk symbols before committing. Use blast_radius on specific files for detailed analysis."), nil
-	}
-
-	// Parse the impact result to enrich with risk classification.
-	var impactData map[string]any
-	if len(impactResult.Content) > 0 {
-		if jsonErr := json.Unmarshal([]byte(impactResult.Content[0].Text), &impactData); jsonErr != nil {
-			// If we can't parse, return the raw impact result.
-			return impactResult, nil
+		// The graph payload has no place for a rating, so the ratings follow
+		// it as text.
+		result, err := ci.encode(ctx)
+		if err != nil || result.IsError {
+			return result, err
 		}
+		result.Content = append(result.Content, types.ContentItem{Type: "text", Text: ci.riskSummary()})
+		return appendHint(result, hint), nil
 	}
 
-	// Enrich each changed symbol with a risk field.
-	enrichSymbols(impactData)
-
-	// Add changed_files to the response.
-	impactData["changed_files"] = filtered
-	impactData["scope"] = scope
-
-	encoded, _ := EncodeResult(ctx, impactData)
-	return appendHint(encoded, "Review high-risk symbols before committing. Use blast_radius on specific files for detailed analysis."), nil
+	changed := make([]ratedSymbol, len(ci.symbols))
+	for i, sym := range ci.symbols {
+		changed[i] = ratedSymbol{symbolRef: sym.symbolRef, Risk: sym.Risk}
+	}
+	encoded, err := EncodeResult(ctx, map[string]any{
+		"changed_files":    filtered,
+		"scope":            scope,
+		"changed_symbols":  changed,
+		"affected_symbols": ci.symbols,
+		"test_files":       ci.testFiles,
+		"test_functions":   ci.testFunctions,
+		"non_test_callers": ci.nonTestCallers,
+		"summary":          ci.summary,
+		"warnings":         ci.warnings,
+	})
+	if err != nil {
+		return types.ErrorResult(fmt.Sprintf("encoding response: %s", err)), nil
+	}
+	return appendHint(encoded, hint), nil
 }
 
-// enrichSymbols adds a "risk" field to each entry in changed_symbols based on
-// which non_test_callers reference that symbol.
-func enrichSymbols(impactData map[string]any) {
-	changedSymbols, _ := impactData["changed_symbols"].([]any)
-	nonTestCallers, _ := impactData["non_test_callers"].([]any)
+// ratedSymbol is a changed symbol with its risk.
+type ratedSymbol struct {
+	symbolRef
+	Risk string `json:"risk"`
+}
 
-	// Index non-test callers by symbol name.
-	callersBySymbol := map[string][]symbolRef{}
-	for _, raw := range nonTestCallers {
-		c, ok := raw.(map[string]any)
-		if !ok {
-			continue
+// rateRisk sets each changed symbol's risk from that symbol's own callers. A
+// symbol whose reference query failed is "unknown": its empty caller list
+// says nothing about who calls it.
+func (ci *changeImpact) rateRisk() {
+	for i := range ci.symbols {
+		sym := &ci.symbols[i]
+		sym.Risk = classifyRisk(sym.NonTestCallers, sym.File)
+		if sym.Unverified && len(sym.NonTestCallers) == 0 {
+			sym.Risk = "unknown"
 		}
-		name, _ := c["name"].(string)
-		file, _ := c["file"].(string)
-		line, _ := c["line"].(float64)
-		callersBySymbol[name] = append(callersBySymbol[name], symbolRef{
-			Name: name,
-			File: file,
-			Line: int(line),
-		})
 	}
+}
 
-	for _, raw := range changedSymbols {
-		sym, ok := raw.(map[string]any)
-		if !ok {
-			continue
+// riskSummary lists the rated symbols as text, riskiest first. Low-risk ones
+// are only counted.
+func (ci *changeImpact) riskSummary() string {
+	const maxPerLevel = 25
+	var b strings.Builder
+	b.WriteString("## Risk")
+	for _, level := range []string{"high", "unknown", "medium"} {
+		shown, total := 0, 0
+		for _, sym := range ci.symbols {
+			if sym.Risk != level {
+				continue
+			}
+			if total++; shown < maxPerLevel {
+				shown++
+				fmt.Fprintf(&b, "\n%s: %s (%s:%d), %d non-test caller(s)", level, sym.Name, sym.File, sym.Line, len(sym.NonTestCallers))
+			}
 		}
-		name, _ := sym["name"].(string)
-		file, _ := sym["file"].(string)
-		// Each changed symbol carries its own callers. The top-level list
-		// names each caller by its enclosing function (issue #53), so looking
-		// it up by the changed symbol's name found nothing and rated almost
-		// every symbol "low" risk. It is kept only for payloads without the
-		// per-symbol list.
-		callers, ok := decodeSymbolRefs(sym["non_test_callers"])
-		if !ok {
-			callers = callersBySymbol[name]
+		if total > shown {
+			fmt.Fprintf(&b, "\n%s: and %d more", level, total-shown)
 		}
-		sym["risk"] = classifyRisk(callers, file)
 	}
+	low := 0
+	for _, sym := range ci.symbols {
+		if sym.Risk == "low" {
+			low++
+		}
+	}
+	fmt.Fprintf(&b, "\nlow: %d symbol(s) with no non-test callers", low)
+	return b.String()
 }
 
 // toAnySlice converts a []string to []any for use in args maps.
@@ -233,25 +243,4 @@ func toAnySlice(ss []string) []any {
 		out[i] = s
 	}
 	return out
-}
-
-// decodeSymbolRefs decodes a JSON-decoded list of {name, file, line} entries. ok is
-// false when v is not a list.
-func decodeSymbolRefs(v any) ([]symbolRef, bool) {
-	list, ok := v.([]any)
-	if !ok {
-		return nil, false
-	}
-	refs := make([]symbolRef, 0, len(list))
-	for _, raw := range list {
-		c, ok := raw.(map[string]any)
-		if !ok {
-			continue
-		}
-		name, _ := c["name"].(string)
-		file, _ := c["file"].(string)
-		line, _ := c["line"].(float64)
-		refs = append(refs, symbolRef{Name: name, File: file, Line: int(line)})
-	}
-	return refs, true
 }

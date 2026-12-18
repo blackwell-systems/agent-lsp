@@ -3,6 +3,12 @@
 All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, Semantic Versioning.
 
+## [Unreleased]
+
+### Fixed
+- **`detect_changes` rates risk from real callers.** The correction in 0.28.0 read a list that does not carry callers, so symbols were still rated "low" whoever called them. Ratings now come from each symbol's own callers, a symbol whose caller lookup failed is rated "unknown" instead of "low", and the default GCF output includes the ratings (it had none).
+- **Tools no longer refuse a request because the server had not finished starting.** Some servers declare their features just after startup instead of during it (Dart's analysis server takes about 50 ms), and since 0.28.0 a call in that window was told the server "does not support" the operation. agent-lsp now waits up to 3 seconds after startup for the feature to be declared, and while a server is still loading the workspace (Java during a project import) says that support has not been declared yet.
+
 ## [0.29.0] - 2026-12-17
 
 ### Added

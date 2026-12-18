@@ -94,8 +94,34 @@ const maxConcurrentRefs = 16
 const changeImpactTimeout = 90 * time.Second
 
 func HandleGetChangeImpact(ctx context.Context, client *lsp.LSPClient, args map[string]any) (types.ToolResult, error) {
+	ci, errResult := analyzeChangeImpact(ctx, client, args)
+	if errResult != nil {
+		return *errResult, nil
+	}
+	return ci.encode(ctx)
+}
+
+// changeImpact is the result of analyzeChangeImpact, before encoding.
+type changeImpact struct {
+	changedSymbols []symbolRef
+	symbols        []symbolWithCallers // each changed symbol with its own callers
+	testFiles      []string
+	testFunctions  []symbolRef
+	nonTestCallers []symbolRef
+	summary        string
+	warnings       []string
+}
+
+func impactError(msg string) *types.ToolResult {
+	r := types.ErrorResult(msg)
+	return &r
+}
+
+// analyzeChangeImpact finds the changed files' symbols and their callers. The
+// second result is the error to return to the agent, nil on success.
+func analyzeChangeImpact(ctx context.Context, client *lsp.LSPClient, args map[string]any) (*changeImpact, *types.ToolResult) {
 	if err := CheckInitialized(client); err != nil {
-		return types.ErrorResult(err.Error()), nil
+		return nil, impactError(err.Error())
 	}
 
 	// Apply overall timeout so the tool never blocks indefinitely.
@@ -105,7 +131,7 @@ func HandleGetChangeImpact(ctx context.Context, client *lsp.LSPClient, args map[
 	// Decode changed_files (arrives as []any from JSON).
 	rawFiles, ok := args["changed_files"].([]any)
 	if !ok || len(rawFiles) == 0 {
-		return types.ErrorResult("changed_files is required"), nil
+		return nil, impactError("changed_files is required")
 	}
 	changedFiles := make([]string, 0, len(rawFiles))
 	for _, v := range rawFiles {
@@ -116,7 +142,7 @@ func HandleGetChangeImpact(ctx context.Context, client *lsp.LSPClient, args map[
 		changedFiles = append(changedFiles, s)
 	}
 	if len(changedFiles) == 0 {
-		return types.ErrorResult("changed_files is required"), nil
+		return nil, impactError("changed_files is required")
 	}
 
 	includeTransitive := false
@@ -134,10 +160,9 @@ func HandleGetChangeImpact(ctx context.Context, client *lsp.LSPClient, args map[
 		filter = v
 	}
 
-	capabilities := client.GetCapabilities()
 	for _, required := range []string{"documentSymbolProvider", "referencesProvider"} {
-		if !hasCapabilityInMap(capabilities, required) {
-			return types.ErrorResult("blast_radius requires " + required + "; inspect get_server_capabilities for supported operations"), nil
+		if !client.AwaitCapability(ctx, required) {
+			return nil, impactError("blast_radius requires " + required + "; inspect get_server_capabilities for supported operations")
 		}
 	}
 
@@ -181,7 +206,7 @@ func HandleGetChangeImpact(ctx context.Context, client *lsp.LSPClient, args map[
 	}
 
 	if analyzedFiles == 0 {
-		return types.ErrorResult("Could not analyze any changed files. " + strings.Join(warnings, "; ")), nil
+		return nil, impactError("Could not analyze any changed files. " + strings.Join(warnings, "; "))
 	}
 
 	// Phase 1.5: Warmup. The first reference query on a cold workspace forces
@@ -245,6 +270,7 @@ func HandleGetChangeImpact(ctx context.Context, client *lsp.LSPClient, args map[
 				Line: ref.Symbol.Line,
 			},
 			SyncGuarded: isSyncGuardedSymbol(ref.Symbol.Name, syncGuardedTypes),
+			Unverified:  ref.Warning != "",
 		}
 
 		if ref.Warning != "" {
@@ -353,30 +379,43 @@ func HandleGetChangeImpact(ctx context.Context, client *lsp.LSPClient, args map[
 		summary += " Warnings: " + strings.Join(warnings, "; ")
 	}
 
+	return &changeImpact{
+		changedSymbols: changedSymbols,
+		symbols:        symbolsWithCallers,
+		testFiles:      testFiles,
+		testFunctions:  testFunctions,
+		nonTestCallers: nonTestCallers,
+		summary:        summary,
+		warnings:       warnings,
+	}, nil
+}
+
+// encode renders the blast_radius result in the caller's output format.
+func (ci *changeImpact) encode(ctx context.Context) (types.ToolResult, error) {
 	response := map[string]any{
-		"changed_symbols":  changedSymbols,
-		"affected_symbols": symbolsWithCallers,
-		"test_files":       testFiles,
-		"test_functions":   testFunctions,
-		"non_test_callers": nonTestCallers,
-		"summary":          summary,
-		"warnings":         warnings,
+		"changed_symbols":  ci.changedSymbols,
+		"affected_symbols": ci.symbols,
+		"test_files":       ci.testFiles,
+		"test_functions":   ci.testFunctions,
+		"non_test_callers": ci.nonTestCallers,
+		"summary":          ci.summary,
+		"warnings":         ci.warnings,
 	}
 
 	impactHint := "Review high-callers symbols before making changes."
-	if len(warnings) > 0 {
-		impactHint = fmt.Sprintf("%d warnings encountered during analysis. %s", len(warnings), impactHint)
+	if len(ci.warnings) > 0 {
+		impactHint = fmt.Sprintf("%d warnings encountered during analysis. %s", len(ci.warnings), impactHint)
 	}
 
 	// Graph-profile: build a *gcf.Payload for structured graph output.
 	if OutputFormatFromContext(ctx) == "gcf" {
-		payload := buildChangeImpactPayload(symbolsWithCallers, testFunctions)
+		payload := buildChangeImpactPayload(ci.symbols, ci.testFunctions)
 		result, err := EncodeResult(ctx, payload)
 		if err != nil {
 			return types.ErrorResult(fmt.Sprintf("encoding response: %s", err)), nil
 		}
-		if len(warnings) > 0 {
-			result.Content = append(result.Content, types.ContentItem{Type: "text", Text: strings.Join(warnings, "\n")})
+		if len(ci.warnings) > 0 {
+			result.Content = append(result.Content, types.ContentItem{Type: "text", Text: strings.Join(ci.warnings, "\n")})
 		}
 		return appendHint(result, impactHint), nil
 	}
@@ -994,6 +1033,11 @@ type symbolWithCallers struct {
 	TestCallers    []symbolRef `json:"test_callers"`
 	NonTestCallers []symbolRef `json:"non_test_callers"`
 	SyncGuarded    bool        `json:"sync_guarded,omitempty"`
+	// Unverified is set when the reference query failed or timed out, so
+	// empty caller lists mean "not known" rather than "none".
+	Unverified bool `json:"unverified,omitempty"`
+	// Risk is set by detect_changes only.
+	Risk string `json:"risk,omitempty"`
 }
 
 // buildChangeImpactPayload constructs a *gcfgo.Payload for graph-encoded
