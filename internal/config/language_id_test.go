@@ -15,7 +15,7 @@ import (
 func TestBuiltinExtensionsHaveALanguageID(t *testing.T) {
 	// Data formats stay "plaintext". Their servers go by the file name, and
 	// detect_changes analyzes every file whose language is known as source.
-	dataFormats := map[string]bool{"json": true, "yaml": true, "dockerfile": true}
+	dataFormats := map[string]bool{"json": true, "yaml": true, "dockerfile": true, "css": true, "html": true}
 
 	for lang, exts := range config.BuiltinExtensionsForTest() {
 		for _, ext := range exts {

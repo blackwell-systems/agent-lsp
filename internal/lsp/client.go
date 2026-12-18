@@ -2175,10 +2175,14 @@ func withinRoot(path, rootDir string) bool {
 // arrives without a real language takes the one its extension names; only an
 // unknown extension stays "plaintext". An explicit language is kept.
 func documentLanguageID(filePath, languageID string) string {
+	ext := strings.ToLower(filepath.Ext(filePath))
 	if languageID == "" || languageID == "plaintext" {
 		languageID = LanguageIDFromPath(filePath)
+		if id, ok := documentFormatIDs[ext]; ok {
+			languageID = id
+		}
 	}
-	switch strings.ToLower(filepath.Ext(filePath)) {
+	switch ext {
 	case ".tsx":
 		if languageID == "typescript" {
 			return "typescriptreact"
@@ -2187,8 +2191,25 @@ func documentLanguageID(filePath, languageID string) string {
 		if languageID == "javascript" {
 			return "javascriptreact"
 		}
+	case ".tfvars":
+		// terraform-ls gives variable files their own ID and reads them
+		// with a different schema.
+		if languageID == "terraform" {
+			return "terraform-vars"
+		}
 	}
 	return languageID
+}
+
+// documentFormatIDs are the didOpen language IDs of markup and data formats,
+// which LanguageIDFromPath does not name (see there). vscode-css-language-server
+// parses a .scss or .less file opened without its ID as plain CSS and reports
+// its syntax as errors.
+var documentFormatIDs = map[string]string{
+	".css": "css", ".scss": "scss", ".less": "less",
+	".html": "html", ".htm": "html",
+	".json": "json", ".jsonc": "jsonc",
+	".yaml": "yaml", ".yml": "yaml",
 }
 
 // OpenDocument sends textDocument/didOpen or didChange if already open.
