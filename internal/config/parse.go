@@ -37,7 +37,7 @@ var extensionMap = map[string][]string{
 	"go":         {"go"},
 	"typescript": {"ts", "tsx", "mts", "cts"},
 	"javascript": {"js", "jsx", "mjs", "cjs"},
-	"python":     {"py", "pyw"},
+	"python":     {"py", "pyw", "pyi"},
 	"rust":       {"rs"},
 	"java":       {"java"},
 	"cpp":        {"cpp", "cc", "cxx", "c++", "hpp", "hxx"},
@@ -55,6 +55,23 @@ var extensionMap = map[string][]string{
 	"scala":      {"scala", "sc", "sbt"},
 	"mql":        {"mq4", "mq5", "mqh"},
 	"lisp":       {"lisp", "cl", "asd"},
+	// A language missing here is routed by its own name as the extension
+	// (elixir:elixir-ls took only *.elixir), so its real files went to the
+	// default server.
+	"elixir":    {"ex", "exs"},
+	"clojure":   {"clj", "cljs", "cljc", "edn"},
+	"nix":       {"nix"},
+	"dart":      {"dart"},
+	"terraform": {"tf", "tfvars"},
+	"prisma":    {"prisma"},
+	"mongodb":   {"mongodb"},
+	"gleam":     {"gleam"},
+	"luau":      {"luau"},
+	"sql":       {"sql"},
+	"css":       {"css", "scss", "less"},
+	"html":      {"html", "htm"},
+	"json":      {"json", "jsonc"},
+	"yaml":      {"yaml", "yml"},
 }
 
 // ParseArgs parses command-line arguments into a ParseResult.

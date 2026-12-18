@@ -586,6 +586,8 @@ func runLanguageTest(t *testing.T, binaryPath string, lang langConfig) langTestR
 		testExecuteCommand(t, ctx, session, lang),
 	}
 
+	checkWithoutLanguageID(t, ctx, session, lang)
+
 	return langTestResult{tier1: "pass", tier2: tier2Results}
 }
 
@@ -1680,6 +1682,38 @@ func testDetectLspServers(t *testing.T, ctx context.Context, session *mcp.Client
 			detail: fmt.Sprintf("failed to decode detect_lsp_servers GCF generic: %v — raw: %s", err, text)}
 	}
 	return toolResult{tool: "detect_lsp_servers", status: "pass"}
+}
+
+// checkWithoutLanguageID lists the fixture's symbols with and without a
+// language_id, from a closed document each time, and fails when the answers
+// differ. Agents seldom pass language_id; every other step here does, so a file
+// opened under the wrong language went unnoticed.
+func checkWithoutLanguageID(t *testing.T, ctx context.Context, session *mcp.ClientSession, lang langConfig) {
+	t.Helper()
+	list := func(withID bool) (text string, isErr bool) {
+		_, _ = callTool(ctx, session, "close_document", map[string]any{"file_path": lang.file})
+		args := map[string]any{"file_path": lang.file}
+		if withID {
+			args["language_id"] = lang.id
+		}
+		res, err := callTool(ctx, session, "list_symbols", args)
+		if err != nil {
+			return err.Error(), true
+		}
+		return resultErrorText(res), res.IsError
+	}
+	want, isErr := list(true)
+	if isErr {
+		return // the server lists no symbols at all: nothing to compare
+	}
+	var got string
+	for attempt := 0; attempt < 3; attempt++ {
+		if got, isErr = list(false); !isErr && got == want {
+			return
+		}
+		time.Sleep(2 * time.Second) // a reopened file may still be analyzed
+	}
+	t.Errorf("[%s] list_symbols without language_id differs (isError=%v):\n%.400s\nwith language_id:\n%.400s", lang.name, isErr, got, want)
 }
 
 // testCloseDocument tests the close_document tool by reopening and closing the file.

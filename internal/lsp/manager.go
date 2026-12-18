@@ -679,9 +679,11 @@ func inferLanguageID(entry config.ServerEntry) string {
 		return "ocaml"
 	case "cl", "asd":
 		return "lisp"
-	default:
-		return ext
 	}
+	if id := LanguageIDFromPath("x." + ext); id != "plaintext" {
+		return id
+	}
+	return ext
 }
 
 // LanguageIDForFile returns the LSP language ID for the given file path,
@@ -710,9 +712,9 @@ func (m *ServerManager) LanguageIDForFile(filePath string) string {
 // It must know every source-code extension the built-in server tables in
 // internal/config route to a server: a routed file it does not know is opened
 // as "plaintext", and servers such as sourcekit-lsp then answer that they have
-// no language service for it. Data formats (JSON, YAML, Dockerfile) are left
-// out on purpose: their servers go by the file name, and detect_changes treats
-// every language known here as source code to analyze.
+// no language service for it. Markup and data formats (CSS, HTML, JSON, YAML)
+// are left out on purpose: detect_changes treats every language known here as
+// source code to analyze. Their documents get an ID from documentFormatIDs.
 func LanguageIDFromPath(path string) string {
 	ext := strings.ToLower(filepath.Ext(path))
 	switch ext {
@@ -724,7 +726,7 @@ func LanguageIDFromPath(path string) string {
 		return "typescript"
 	case ".js", ".jsx", ".mjs", ".cjs":
 		return "javascript"
-	case ".py", ".pyw":
+	case ".py", ".pyw", ".pyi":
 		return "python"
 	case ".rs":
 		return "rust"
@@ -764,6 +766,20 @@ func LanguageIDFromPath(path string) string {
 		return "sql"
 	case ".lisp", ".cl", ".asd":
 		return "lisp"
+	case ".ex", ".exs":
+		return "elixir"
+	case ".clj", ".cljs", ".cljc", ".edn":
+		return "clojure"
+	case ".nix":
+		return "nix"
+	case ".dart":
+		return "dart"
+	case ".tf", ".tfvars":
+		return "terraform"
+	case ".prisma":
+		return "prisma"
+	case ".mongodb":
+		return "mongodb"
 	default:
 		return "plaintext"
 	}
