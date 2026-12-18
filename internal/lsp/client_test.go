@@ -606,7 +606,14 @@ func TestLanguageIDFromURI(t *testing.T) {
 	}{
 		{"file:///foo/bar.go", "go"},
 		{"file:///foo/bar.ts", "typescript"},
+		{"file:///foo/bar.mts", "typescript"},
+		{"file:///foo/bar.cts", "typescript"},
+		{"file:///foo/bar.mjs", "javascript"},
+		{"file:///foo/bar.cjs", "javascript"},
 		{"file:///foo/bar.py", "python"},
+		{"file:///foo/bar.swift", "swift"},
+		{"file:///foo/bar.py?version=2", "python"},
+		{"file:///foo/c#/bar.py", "python"},
 		{"file:///foo/bar.unknown", "plaintext"},
 		{"file:///foo/Makefile", "plaintext"},
 	}
