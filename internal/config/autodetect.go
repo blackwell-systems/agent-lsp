@@ -22,7 +22,7 @@ type ServerSpec struct {
 // Ordered by popularity (Go, TypeScript, Python first).
 var knownServers = map[string]ServerSpec{
 	"go":         {Binary: "gopls", Args: nil, Extensions: []string{"go"}},
-	"typescript": {Binary: "typescript-language-server", Args: []string{"--stdio"}, Extensions: []string{"ts", "tsx"}},
+	"typescript": {Binary: "typescript-language-server", Args: []string{"--stdio"}, Extensions: []string{"ts", "tsx", "mts", "cts"}},
 	"javascript": {Binary: "typescript-language-server", Args: []string{"--stdio"}, Extensions: []string{"js", "jsx", "mjs", "cjs"}},
 	// Python: Pyright, with Astral's ty as the fallback when Pyright is absent.
 	"python": {Binary: "pyright-langserver", Args: []string{"--stdio"}, Extensions: []string{"py", "pyw"},

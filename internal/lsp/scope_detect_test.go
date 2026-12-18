@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"testing"
 )
@@ -372,4 +373,34 @@ func mkFile(t *testing.T, root, rel, content string) {
 
 func scopeItoa(i int) string {
 	return fmt.Sprintf("%d", i)
+}
+
+// Module files count as source and have their imports followed, like .ts and
+// .js files, when an automatic scope is worked out.
+func TestScopeDetect_ModuleExtensions(t *testing.T) {
+	want := map[string][]string{
+		"typescript": {".mts", ".cts"},
+		"javascript": {".mjs", ".cjs"},
+	}
+	for lang, exts := range want {
+		got := sourceExtensions(lang)
+		for _, ext := range exts {
+			if !slices.Contains(got, ext) {
+				t.Errorf("sourceExtensions(%q) = %v, missing %s", lang, got, ext)
+			}
+		}
+	}
+
+	dir := t.TempDir()
+	mkFile(t, dir, "a.mjs", "import { x } from './from-mjs';\n")
+	mkFile(t, dir, "b.cjs", "const y = require('./from-cjs');\n")
+	mkFile(t, dir, "c.mts", "import { z } from './from-mts';\n")
+	mkFile(t, dir, "d.cts", "import w = require('./from-cts');\n")
+
+	got := parseTSImportsInDir(dir)
+	for _, imp := range []string{"./from-mjs", "./from-cjs", "./from-mts", "./from-cts"} {
+		if !slices.Contains(got, imp) {
+			t.Errorf("parseTSImportsInDir missed %s; got %v", imp, got)
+		}
+	}
 }

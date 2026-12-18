@@ -657,9 +657,9 @@ func inferLanguageID(entry config.ServerEntry) string {
 	}
 	ext := strings.ToLower(strings.TrimPrefix(entry.Extensions[0], "."))
 	switch ext {
-	case "ts", "tsx":
+	case "ts", "tsx", "mts", "cts":
 		return "typescript"
-	case "js", "jsx":
+	case "js", "jsx", "mjs", "cjs":
 		return "javascript"
 	case "py":
 		return "python"
@@ -707,7 +707,12 @@ func (m *ServerManager) LanguageIDForFile(filePath string) string {
 
 // LanguageIDFromPath maps a file path's extension to an LSP language ID.
 // Canonical implementation shared by internal/lsp and internal/tools (E5 deduplication).
-// Covers Go, TypeScript, JavaScript, Python, Rust, and common language server languages.
+// It must know every source-code extension the built-in server tables in
+// internal/config route to a server: a routed file it does not know is opened
+// as "plaintext", and servers such as sourcekit-lsp then answer that they have
+// no language service for it. Data formats (JSON, YAML, Dockerfile) are left
+// out on purpose: their servers go by the file name, and detect_changes treats
+// every language known here as source code to analyze.
 func LanguageIDFromPath(path string) string {
 	ext := strings.ToLower(filepath.Ext(path))
 	switch ext {
@@ -715,32 +720,42 @@ func LanguageIDFromPath(path string) string {
 		return "gleam"
 	case ".go":
 		return "go"
-	case ".ts", ".tsx":
+	case ".ts", ".tsx", ".mts", ".cts":
 		return "typescript"
-	case ".js", ".jsx":
+	case ".js", ".jsx", ".mjs", ".cjs":
 		return "javascript"
-	case ".py":
+	case ".py", ".pyw":
 		return "python"
 	case ".rs":
 		return "rust"
-	case ".cs":
+	case ".cs", ".csx":
 		return "csharp"
 	case ".fs", ".fsi", ".fsx":
 		return "fsharp"
 	case ".hs", ".lhs":
 		return "haskell"
-	case ".rb":
+	case ".rb", ".rake", ".gemspec":
 		return "ruby"
 	case ".kt", ".kts":
 		return "kotlin"
 	case ".ml", ".mli":
 		return "ocaml"
-	case ".c":
+	case ".c", ".h":
 		return "c"
-	case ".cpp", ".cc", ".cxx":
+	case ".cpp", ".cc", ".cxx", ".c++", ".hpp", ".hxx":
 		return "cpp"
 	case ".java":
 		return "java"
+	case ".swift":
+		return "swift"
+	case ".php", ".phtml":
+		return "php"
+	case ".zig":
+		return "zig"
+	case ".scala", ".sc", ".sbt":
+		return "scala"
+	case ".mq4", ".mq5", ".mqh":
+		return "mql"
 	case ".luau":
 		return "luau"
 	case ".lua":
