@@ -429,7 +429,7 @@ func HandleSafeDeleteSymbol(ctx context.Context, client *lsp.LSPClient, args map
 	// assumed. A server without references support answers [] for
 	// everything, and so does one still indexing or one that only indexes
 	// the files it has been shown.
-	if !client.HasCapability("referencesProvider") {
+	if !client.AwaitCapability(ctx, "referencesProvider") {
 		return types.ErrorResult("cannot verify that the symbol is unused: this language server does not support find references. Check usages another way before deleting."), nil
 	}
 	refs, err := client.GetReferences(ctx, fileURI, refPos, false)

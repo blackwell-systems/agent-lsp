@@ -59,7 +59,7 @@ func HandleGetReferences(ctx context.Context, client *lsp.LSPClient, args map[st
 	if err := CheckInitialized(client); err != nil {
 		return types.ErrorResult(err.Error()), nil
 	}
-	if r, ok := requireCapability(client, "referencesProvider", "find references"); !ok {
+	if r, ok := requireCapability(ctx, client, "referencesProvider", "find references"); !ok {
 		return r, nil
 	}
 
@@ -137,7 +137,7 @@ func HandleGoToDefinition(ctx context.Context, client *lsp.LSPClient, args map[s
 	if err := CheckInitialized(client); err != nil {
 		return types.ErrorResult(err.Error()), nil
 	}
-	if r, ok := requireCapability(client, "definitionProvider", "go to definition"); !ok {
+	if r, ok := requireCapability(ctx, client, "definitionProvider", "go to definition"); !ok {
 		return r, nil
 	}
 
@@ -192,7 +192,7 @@ func HandleGoToTypeDefinition(ctx context.Context, client *lsp.LSPClient, args m
 	if err := CheckInitialized(client); err != nil {
 		return types.ErrorResult(err.Error()), nil
 	}
-	if r, ok := requireCapability(client, "typeDefinitionProvider", "go to type definition"); !ok {
+	if r, ok := requireCapability(ctx, client, "typeDefinitionProvider", "go to type definition"); !ok {
 		return r, nil
 	}
 
@@ -226,7 +226,7 @@ func HandleGoToImplementation(ctx context.Context, client *lsp.LSPClient, args m
 	if err := CheckInitialized(client); err != nil {
 		return types.ErrorResult(err.Error()), nil
 	}
-	if r, ok := requireCapability(client, "implementationProvider", "go to implementation"); !ok {
+	if r, ok := requireCapability(ctx, client, "implementationProvider", "go to implementation"); !ok {
 		return r, nil
 	}
 
@@ -264,7 +264,7 @@ func HandleGoToDeclaration(ctx context.Context, client *lsp.LSPClient, args map[
 	if err := CheckInitialized(client); err != nil {
 		return types.ErrorResult(err.Error()), nil
 	}
-	if r, ok := requireCapability(client, "declarationProvider", "go to declaration"); !ok {
+	if r, ok := requireCapability(ctx, client, "declarationProvider", "go to declaration"); !ok {
 		return r, nil
 	}
 

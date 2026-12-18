@@ -88,7 +88,7 @@ func HandleExploreSymbol(ctx context.Context, client *lsp.LSPClient, args map[st
 	fileURI := CreateFileURI(cleanPath)
 	var warnings []string
 	var items []types.CallHierarchyItem
-	if !client.HasCapability("callHierarchyProvider") {
+	if !client.AwaitCapability(ctx, "callHierarchyProvider") {
 		warnings = append(warnings, "callers not checked: the language server does not support call hierarchy")
 	} else if prepared, err := client.PrepareCallHierarchy(ctx, fileURI, pos); err != nil {
 		warnings = append(warnings, "callers not checked: "+err.Error())
@@ -155,7 +155,7 @@ func HandleExploreSymbol(ctx context.Context, client *lsp.LSPClient, args map[st
 
 	// 4. References (count + top files)
 	var locs []types.Location
-	if !client.HasCapability("referencesProvider") {
+	if !client.AwaitCapability(ctx, "referencesProvider") {
 		warnings = append(warnings, "references not checked: the language server does not support find references")
 	} else if found, err := client.GetReferences(ctx, fileURI, pos, false); err != nil {
 		warnings = append(warnings, "references not checked: "+err.Error())

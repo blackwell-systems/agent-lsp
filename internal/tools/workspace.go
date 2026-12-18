@@ -572,7 +572,7 @@ func HandleFormatDocument(ctx context.Context, client *lsp.LSPClient, args map[s
 	if err := CheckInitialized(client); err != nil {
 		return types.ErrorResult(err.Error()), nil
 	}
-	if r, ok := requireCapability(client, "documentFormattingProvider", "formatting"); !ok {
+	if r, ok := requireCapability(ctx, client, "documentFormattingProvider", "formatting"); !ok {
 		return r, nil
 	}
 
@@ -613,7 +613,7 @@ func HandleFormatRange(ctx context.Context, client *lsp.LSPClient, args map[stri
 	if err := CheckInitialized(client); err != nil {
 		return types.ErrorResult(err.Error()), nil
 	}
-	if r, ok := requireCapability(client, "documentRangeFormattingProvider", "range formatting"); !ok {
+	if r, ok := requireCapability(ctx, client, "documentRangeFormattingProvider", "range formatting"); !ok {
 		return r, nil
 	}
 

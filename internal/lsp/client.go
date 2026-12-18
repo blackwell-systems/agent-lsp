@@ -267,6 +267,9 @@ type LSPClient struct {
 	workspaceLoaded atomic.Bool
 
 	// server capabilities and identity (from initialize response)
+	// initializedAt is when "initialized" was last sent; guarded by capsMu.
+	// Servers register capabilities dynamically only after it.
+	initializedAt    time.Time
 	capsMu           sync.RWMutex
 	capabilities     map[string]any
 	serverName       string
@@ -1827,6 +1830,9 @@ func (c *LSPClient) Initialize(ctx context.Context, rootDir string) error {
 	// without requiring manual did_change_watched_files calls.
 	c.startWatcher(rootDir)
 
+	c.capsMu.Lock()
+	c.initializedAt = time.Now()
+	c.capsMu.Unlock()
 	if err := c.sendNotification("initialized", map[string]any{}); err != nil {
 		return err
 	}
@@ -3547,6 +3553,34 @@ func mergeRegisteredCapability(existing any, capKey string, opts json.RawMessage
 // without reaching into the capability internals. (issue #42)
 func (c *LSPClient) HasCapability(key string) bool {
 	return c.hasCapability(key)
+}
+
+// registrationGrace is how long after "initialized" a server may take to
+// register its capabilities. A variable so tests can shorten it.
+var registrationGrace = 3 * time.Second
+
+// AwaitCapability is HasCapability for a caller about to refuse a request. A
+// server may declare its providers with client/registerCapability just after
+// startup instead of in its initialize answer (the Dart analysis server takes
+// some 50ms), so a missing capability is final only once registrationGrace
+// has passed.
+func (c *LSPClient) AwaitCapability(ctx context.Context, key string) bool {
+	for {
+		if c.hasCapability(key) {
+			return true
+		}
+		c.capsMu.RLock()
+		started := c.initializedAt
+		c.capsMu.RUnlock()
+		if started.IsZero() || time.Since(started) >= registrationGrace {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
 }
 
 func (c *LSPClient) hasCapability(key string) bool {
