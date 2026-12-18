@@ -2525,16 +2525,12 @@ func (c *LSPClient) LanguageIDForFile(filePath string) string {
 	return LanguageIDFromPath(filePath)
 }
 
-// languageIDFromURI infers a language ID from a file:// URI by extension,
-// ignoring a query or fragment that follows the extension. Falls back to
-// "plaintext" for unknown extensions.
+// languageIDFromURI infers a language ID from the extension of the path a
+// file:// URI names. The query and fragment are not part of that path, so a
+// dot inside them cannot pass for an extension. Falls back to "plaintext" for
+// unknown extensions.
 func languageIDFromURI(uri string) string {
-	if dot := strings.LastIndex(uri, "."); dot >= 0 {
-		if end := strings.IndexAny(uri[dot:], "?#"); end >= 0 {
-			uri = uri[:dot+end]
-		}
-	}
-	return LanguageIDFromPath(uri)
+	return LanguageIDFromPath(uripkg.URIToPath(uri))
 }
 
 // ReopenDocument closes (didClose without removing metadata), re-reads from disk, re-opens.
