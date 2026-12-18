@@ -22,17 +22,40 @@ import (
 	"github.com/blackwell-systems/agent-lsp/internal/lsp"
 	"github.com/blackwell-systems/agent-lsp/internal/tools"
 	"github.com/blackwell-systems/agent-lsp/internal/types"
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // Workspace/lifecycle tool arg types.
 
+// StartLspArgs are the start_lsp arguments. Scope is untyped because Go has
+// no type for "a path string or an array of path strings"; startLspInputSchema
+// states the two accepted shapes.
 type StartLspArgs struct {
 	RootDir             string  `json:"root_dir" jsonschema:"Workspace root directory containing the project (e.g. directory with go.mod, package.json)"`
 	LanguageID          string  `json:"language_id,omitempty" jsonschema:"Language server to start (e.g. go, typescript, rust). Optional; auto-detected"`
 	Connect             string  `json:"connect,omitempty" jsonschema:"Connect to an already-running language server at this TCP address (e.g. localhost:9999) instead of spawning a new process. Reuses the existing server's warm index. Supported by gopls (gopls -listen=:9999) and some other servers."`
 	ReadyTimeoutSeconds float64 `json:"ready_timeout_seconds,omitempty" jsonschema:"If > 0, block until all $/progress workspace-indexing tokens complete or this many seconds elapse. Useful for servers like jdtls that index asynchronously after initialize."`
-	Scope               string  `json:"scope,omitempty" jsonschema:"Limit indexing to specific subdirectories. Accepts a path string or array of paths relative to root_dir. Generates a temporary language-server config (pyrightconfig.json, tsconfig.json) that restricts analysis scope. Use on large monorepos to prevent reference query timeouts."`
+	Scope               any     `json:"scope,omitempty" jsonschema:"Limit indexing to specific subdirectories. Accepts a path string or array of paths relative to root_dir. Generates a temporary language-server config (pyrightconfig.json, tsconfig.json) that restricts analysis scope. Use on large monorepos to prevent reference query timeouts."`
+}
+
+// startLspInputSchema is the generated StartLspArgs schema with scope limited
+// to the two shapes its description offers. Any other value is rejected by the
+// SDK's argument validation instead of being ignored by the handler.
+//
+// It returns any, not *jsonschema.Schema, so that a failed generation is an
+// untyped nil: a nil pointer stored in Tool.InputSchema would be a non-nil
+// interface and stop addToolWithPhaseCheck from generating the schema itself.
+func startLspInputSchema() any {
+	schema := generateFixedSchema[StartLspArgs]()
+	if schema == nil || schema.Properties["scope"] == nil {
+		return nil // leave schema generation to addToolWithPhaseCheck
+	}
+	schema.Properties["scope"].AnyOf = []*jsonschema.Schema{
+		{Type: "string"},
+		{Type: "array", Items: &jsonschema.Schema{Type: "string"}},
+	}
+	return schema
 }
 
 type RestartLspArgs struct {
@@ -127,6 +150,7 @@ type ImportCacheArgs struct {
 func registerWorkspaceTools(d toolDeps) {
 	addToolWithPhaseCheck(d, &mcp.Tool{
 		Name:        "start_lsp",
+		InputSchema: startLspInputSchema(),
 		Description: "Initialize the LSP server with a specific project root directory, or move it to a new one. A server already running at root_dir is kept (use restart_lsp_server to restart it). Call this before using find_references, inspect_symbol, or get_diagnostics when working in a project different from the one the server was started with. root_dir should be the workspace root (directory containing go.mod, package.json, Cargo.toml, etc.). Optional language_id (e.g. \"go\", \"typescript\", \"rust\") selects a specific configured server in multi-server mode — use this when working in a mixed-language repo to ensure the correct server handles the workspace. If unsure which server is active, call get_server_capabilities first.",
 		Annotations: &mcp.ToolAnnotations{
 			Title:           "Start LSP Server",
@@ -157,25 +181,23 @@ func registerWorkspaceTools(d toolDeps) {
 		if sm, ok := d.resolver.(*lsp.ServerManager); ok {
 			if args.LanguageID != "" {
 				// Apply workspace scoping before starting the language server.
-				if args.Scope != "" {
-					scopePaths := tools.ParseScopePaths(args.Scope)
-					if len(scopePaths) > 0 {
-						sc, err := lsp.GenerateScopeConfig(args.RootDir, args.LanguageID, scopePaths)
-						if err != nil {
-							return makeCallToolResult(types.ErrorResult(fmt.Sprintf("failed to generate scope config: %s", err))), nil, nil
-						}
-						// Cleanup deferred to client.Shutdown via SetScopeConfig below.
-						defer func() {
-							if c := d.cs.get(); c != nil && sc != nil {
-								c.SetScopeConfig(sc)
-							}
-						}()
+				scopePaths := tools.ParseScopePaths(args.Scope)
+				if len(scopePaths) > 0 {
+					sc, err := lsp.GenerateScopeConfig(args.RootDir, args.LanguageID, scopePaths)
+					if err != nil {
+						return makeCallToolResult(types.ErrorResult(fmt.Sprintf("failed to generate scope config: %s", err))), nil, nil
 					}
+					// Cleanup deferred to client.Shutdown via SetScopeConfig below.
+					defer func() {
+						if c := d.cs.get(); c != nil && sc != nil {
+							c.SetScopeConfig(sc)
+						}
+					}()
 				}
 				// A running server at this root is kept, unless scope asks for
 				// a config it has not read yet.
 				start := sm.StartForLanguage
-				if args.Scope != "" {
+				if len(scopePaths) > 0 {
 					start = sm.RestartForLanguage
 				}
 				client, err := start(ctx, args.RootDir, args.LanguageID)

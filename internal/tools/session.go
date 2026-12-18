@@ -116,9 +116,8 @@ func ParseScopePaths(raw any) []string {
 		if v == "" {
 			return nil
 		}
-		// If the string looks like a JSON array, decode it.
-		// This handles the case where a typed string field receives
-		// a JSON array from the client (e.g., scope: ["a", "b"]).
+		// If the string looks like a JSON array, decode it: clients that can
+		// only send a string pass several paths as scope: "[\"a\", \"b\"]".
 		if strings.HasPrefix(strings.TrimSpace(v), "[") {
 			var arr []string
 			if json.Unmarshal([]byte(v), &arr) == nil && len(arr) > 0 {
