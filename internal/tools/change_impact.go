@@ -371,6 +371,15 @@ func analyzeChangeImpact(ctx context.Context, client *lsp.LSPClient, args map[st
 	}
 
 	warnings = append(warnings, refWarnings...)
+	if client.IsLean() && len(allExports) > 0 {
+		names := make([]string, len(allExports))
+		for i, e := range allExports {
+			names[i] = e.Name
+		}
+		if note := leanUnindexedNote(client, names...); note != "" {
+			warnings = append(warnings, "warning: "+note)
+		}
+	}
 
 	// Build summary.
 	summary := fmt.Sprintf("Found %d changed symbols with %d test references across %d test files.",
@@ -629,7 +638,7 @@ func collectExportedSymbols(syms []types.DocumentSymbol, filePath, langID string
 				searchName = searchName[dotIdx+1:]
 			}
 			if line < len(sourceLines) {
-				if col := strings.Index(sourceLines[line], searchName); col >= 0 {
+				if col := nameColumn(sourceLines[line], searchName); col >= 0 {
 					char = utf16Offset(sourceLines[line], col) // LSP columns are UTF-16, not bytes
 				}
 			}
@@ -649,6 +658,17 @@ func collectExportedSymbols(syms []types.DocumentSymbol, filePath, langID string
 			collectExportedSymbols(sym.Children, filePath, langID, out, true, depth+1, sym.Kind)
 		}
 	}
+}
+
+// nameColumn returns the byte offset of name in line, as a whole word when it
+// occurs as one: in "def f (x)" the symbol f is not the last letter of def.
+func nameColumn(line, name string) int {
+	if word := wholeWord(name); word != nil {
+		if m := word.FindStringSubmatchIndex(line); m != nil {
+			return m[4]
+		}
+	}
+	return strings.Index(line, name)
 }
 
 // collectAllSymbols walks a DocumentSymbol tree and appends ALL symbols
@@ -673,7 +693,7 @@ func collectAllSymbols(syms []types.DocumentSymbol, filePath, langID string, out
 			searchName = searchName[dotIdx+1:]
 		}
 		if line < len(sourceLines) {
-			if col := strings.Index(sourceLines[line], searchName); col >= 0 {
+			if col := nameColumn(sourceLines[line], searchName); col >= 0 {
 				char = utf16Offset(sourceLines[line], col) // LSP columns are UTF-16, not bytes
 			}
 		}

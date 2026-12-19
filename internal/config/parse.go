@@ -44,6 +44,7 @@ var extensionMap = map[string][]string{
 	"c":          {"c", "h"},
 	"csharp":     {"cs", "csx"},
 	"fsharp":     {"fs", "fsi", "fsx"},
+	"lean4":      {"lean"},
 	"ruby":       {"rb", "rake", "gemspec"},
 	"php":        {"php", "phtml"},
 	"swift":      {"swift"},

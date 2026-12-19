@@ -38,6 +38,9 @@ var knownServers = map[string]ServerSpec{
 	// F# via FsAutoComplete (dotnet tool install -g fsautocomplete); agent-lsp
 	// sends it AutomaticWorkspaceInit so it loads the projects itself.
 	"fsharp": {Binary: "fsautocomplete", Args: nil, Extensions: []string{"fs", "fsi", "fsx"}},
+	// Lean 4: Lake starts the server with the project's own toolchain and
+	// dependencies.
+	"lean4":  {Binary: "lake", Args: []string{"serve"}, Extensions: []string{"lean"}},
 	"java":   {Binary: "jdtls", Args: nil, Extensions: []string{"java"}},
 	"kotlin": {Binary: "kotlin-language-server", Args: nil, Extensions: []string{"kt", "kts"}},
 	"php":    {Binary: "intelephense", Args: []string{"--stdio"}, Extensions: []string{"php", "phtml"}},

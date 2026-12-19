@@ -1,0 +1,10 @@
+name = "fixture"
+version = "0.1.0"
+defaultTargets = ["Fixture", "demo"]
+
+[[lean_lib]]
+name = "Fixture"
+
+[[lean_exe]]
+name = "demo"
+root = "Main"

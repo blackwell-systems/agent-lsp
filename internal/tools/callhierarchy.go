@@ -146,6 +146,11 @@ func HandleCallHierarchy(ctx context.Context, client *lsp.LSPClient, args map[st
 	if crossConcurrent && len(result.ConcurrentCallers) > 0 {
 		hint = fmt.Sprintf("%d caller(s) cross concurrent boundaries. These callers run in separate goroutines/threads. %s", len(result.ConcurrentCallers), hint)
 	}
+	if direction != "outgoing" && client.IsLean() {
+		if note := leanUnindexedNote(client, items[0].Name); note != "" {
+			hint = "INCOMPLETE: " + note + "."
+		}
+	}
 	if OutputFormatFromContext(ctx) == "gcf" {
 		payload := buildCallHierarchyPayload(result, filePath)
 		encoded, encErr := EncodeResult(ctx, payload)

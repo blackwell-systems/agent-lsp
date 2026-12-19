@@ -576,6 +576,39 @@ jobs:
       - name: Run Gleam tests
         run: GOWORK=off go test -v -run "TestMultiLanguage/^Gleam$" ./test/ -timeout 10m
 
+  # Lean 4 via lake serve
+  multi-lang-lean:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: 'go.mod'
+          cache: true
+
+      - name: Install Lean
+        run: |
+          # Pinned with the release asset's checksum; see the multi-lang-mql job.
+          # Bump both together with test/fixtures/lean4/lean-toolchain.
+          LEAN_VERSION=4.37.1
+          LEAN_SHA256=dd354d8f12414de3ca9c53290c70c38f4272bd6d6c9b659da24fd3438873bea1
+          curl -fsSL --retry 3 "https://github.com/leanprover/lean4/releases/download/v${LEAN_VERSION}/lean-${LEAN_VERSION}-linux.tar.zst" -o /tmp/lean.tar.zst
+          echo "${LEAN_SHA256}  /tmp/lean.tar.zst" | sha256sum -c -
+          sudo mkdir -p /opt/lean
+          sudo tar --zstd -xf /tmp/lean.tar.zst -C /opt/lean --strip-components=1
+          rm /tmp/lean.tar.zst
+          echo /opt/lean/bin >> "$GITHUB_PATH"
+
+      # Lean finds uses in files that are not open through build output.
+      - name: Build Lean fixture
+        run: cd test/fixtures/lean4 && lake build
+
+      - name: Run Lean tests
+        run: |
+          GOWORK=off go test -v -run "TestMultiLanguage/^Lean$" ./test/ -timeout 10m
+          GOWORK=off go test -v -run "^TestLean_" ./internal/tools/ -timeout 10m
+
   # Elixir via elixir-ls
   multi-lang-elixir:
     runs-on: ubuntu-latest

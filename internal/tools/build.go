@@ -103,7 +103,9 @@ func HandleRunTests(ctx context.Context, args map[string]any) (types.ToolResult,
 	}
 
 	testHint := "All tests pass. Safe to commit."
-	if !result.Passed {
+	if !result.Passed && lang == "lean4" && strings.Contains(result.Raw, "no test driver configured") {
+		testHint = "No tests ran: this Lake project has no test driver (testDriver in the lakefile). Use run_build; it checks every proof, #guard and example in the default targets."
+	} else if !result.Passed {
 		testHint = "Fix failing tests before committing."
 	} else if noTestsRan(result.Raw) {
 		// Exit code 0 with nothing run is not a pass worth committing on.
@@ -430,6 +432,7 @@ var (
 	reBuildCSharp     = regexp.MustCompile(`^([^(]+)\((\d+),(\d+)\): error [A-Z]+\d+: (.+)$`)
 	reBuildSwift      = regexp.MustCompile(`^([^:]+):(\d+):(\d+): error: (.+)$`)
 	reBuildZig        = regexp.MustCompile(`^([^:]+):(\d+):(\d+): error: (.+)$`)
+	reBuildLean       = regexp.MustCompile(`^error: ([^:]+\.lean):(\d+):(\d+): (.+)$`)
 	reBuildKotlin     = regexp.MustCompile(`^e: ([^:]+): \((\d+), (\d+)\): error: (.+)$`)
 )
 
@@ -572,6 +575,9 @@ func parseBuildErrors(lang string, output []byte) []BuildError {
 			})
 		}
 
+	case "lean4":
+		errors = parseLeanBuildErrors(lines)
+
 	case "kotlin":
 		for _, line := range lines {
 			m := reBuildKotlin.FindStringSubmatch(line)
@@ -590,6 +596,46 @@ func parseBuildErrors(lang string, output []byte) []BuildError {
 	}
 
 	return errors
+}
+
+// parseLeanBuildErrors reads lake build output. An error is
+// "error: File.lean:9:18: Type mismatch" followed by the lines that say what
+// was expected; those carry the types (and the remaining goal of a failed
+// proof), so they are kept, up to Lake's next message.
+func parseLeanBuildErrors(lines []string) []BuildError {
+	var errs []BuildError
+	inError := false
+	for _, line := range lines {
+		if m := reBuildLean.FindStringSubmatch(line); m != nil {
+			// Lean's columns count from 0, the tools' from 1.
+			lineNum, _ := strconv.Atoi(m[2])
+			colNum, _ := strconv.Atoi(m[3])
+			errs = append(errs, BuildError{File: m[1], Line: lineNum, Column: colNum + 1, Message: m[4]})
+			inError = true
+			continue
+		}
+		if leanMessageStart(line) {
+			inError = false
+		}
+		if inError {
+			errs[len(errs)-1].Message += "\n" + line
+		}
+	}
+	for i := range errs {
+		errs[i].Message = strings.TrimSpace(errs[i].Message)
+	}
+	return errs
+}
+
+// leanMessageStart reports whether a lake output line begins a new message
+// rather than continuing the previous one.
+func leanMessageStart(line string) bool {
+	for _, p := range []string{"error: ", "warning: ", "info: ", "trace: ", "✖ ", "✔ ", "⚠ ", "ℹ ", "Some required ", "Build completed"} {
+		if strings.HasPrefix(line, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // --- test output parsers ---
@@ -632,6 +678,12 @@ func parseTestFailures(lang, root string, output []byte) []TestFailure {
 
 	case "kotlin":
 		failures = parseGradleTestFailures(output)
+
+	case "lean4":
+		// A Lean test is usually a #guard or example that fails to compile.
+		for _, e := range parseBuildErrors(lang, output) {
+			failures = append(failures, TestFailure{File: e.File, Line: e.Line, Message: e.Message})
+		}
 
 	default:
 		// TypeScript/JavaScript: raw output only, no structured parsing.

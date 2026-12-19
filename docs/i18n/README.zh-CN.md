@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="#tools"><img src="https://img.shields.io/badge/CI--verified_tools-66%2F66-brightgreen.svg" alt="CI Coverage"></a>
-  <a href="#multi-language-support"><img src="https://img.shields.io/badge/languages-34_CI--verified-brightgreen.svg" alt="Languages"></a>
+  <a href="#multi-language-support"><img src="https://img.shields.io/badge/languages-35_CI--verified-brightgreen.svg" alt="Languages"></a>
   <a href="https://github.com/blackwell-systems/mcp-assert"><img src="https://raw.githubusercontent.com/blackwell-systems/mcp-assert/main/assets/badge-passing.svg?v=3" alt="mcp-assert: passing" height="20"></a>
   <a href="https://agentskills.io"><img src="../../assets/badge-agentskills.svg" alt="Agent Skills"></a>
   <a href="https://github.com/blackwell-systems/agent-lsp"><img src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/blackwell-systems/agent-lsp/badges/assets/downloads-badge.json" alt="downloads"></a>
@@ -17,7 +17,7 @@
   <a href="https://github.com/blackwell-systems"><img src="https://raw.githubusercontent.com/blackwell-systems/blackwell-docs-theme/main/badge-trademark.svg" alt="Blackwell Systems"></a>
 </p>
 
-**面向 AI 智能体的代码智能基础设施。** 66 个工具，34 种经 CI 验证的语言，24 个智能体工作流。单个 Go 二进制文件。
+**面向 AI 智能体的代码智能基础设施。** 66 个工具，35 种经 CI 验证的语言，24 个智能体工作流。单个 Go 二进制文件。
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/blackwell-systems/agent-lsp/main/install.sh | sh && agent-lsp init
@@ -82,7 +82,7 @@ agent-lsp 是一个 **MCP 服务器**，它将现有的 LSP 服务器（gopls、
 
 其他所有的 MCP-LSP 实现都在配置文件中列出支持的语言。它们中没有一个会在 CI 中运行实际的语言服务器来验证其是否真正可用。
 
-agent-lsp 的 CI 在每次推送时都会针对真实的固定装置代码库运行 **34 个真实的语言服务器**：Go、Python、TypeScript、Rust、Java、C、C++、C#、F#、Ruby、PHP、Kotlin、Swift、Scala、Zig、Lua、Elixir、Gleam、Clojure、Dart、Terraform、Nix、Prisma、SQL、MongoDB、MQL 等。当我们说“可与 gopls 配合工作”时，这是一个经过验证的、自动化的论断，而非一种期望。
+agent-lsp 的 CI 在每次推送时都会针对真实的固定装置代码库运行 **35 个真实的语言服务器**：Go、Python、TypeScript、Rust、Java、C、C++、C#、F#、Lean 4、Ruby、PHP、Kotlin、Swift、Scala、Zig、Lua、Elixir、Gleam、Clojure、Dart、Terraform、Nix、Prisma、SQL、MongoDB、MQL 等。当我们说“可与 gopls 配合工作”时，这是一个经过验证的、自动化的论断，而非一种期望。
 
 ### 推测式执行
 
@@ -400,7 +400,7 @@ start_lsp(root_dir="/your/project")
 | 能力 | 详情 |
 |------------|---------|
 | 工具 | **66** |
-| 语言（经 CI 验证） | **34**，每次推送均进行端到端集成测试 |
+| 语言（经 CI 验证） | **35**，每次推送均进行端到端集成测试 |
 | 智能体工作流（技能） | **24**，命名的多步骤流程，可通过 MCP `prompts/list` 发现 |
 | 推测式执行 | **8 个工具**，在写入磁盘前模拟更改 |
 | 阶段强制 | **4 个技能**，运行时阻止乱序的工具调用并给出恢复指引 |
@@ -423,9 +423,9 @@ start_lsp(root_dir="/your/project")
 
 ## 多语言支持
 
-34 种语言在每次 CI 运行时都针对真实的语言服务器进行端到端的 CI 验证。没有其他 MCP-LSP 实现在 CI 中测试哪怕一种语言。
+35 种语言在每次 CI 运行时都针对真实的语言服务器进行端到端的 CI 验证。没有其他 MCP-LSP 实现在 CI 中测试哪怕一种语言。
 
-Go、Python、TypeScript、Rust、Java、C、C++、C#、F#、Ruby、PHP、Kotlin、Swift、Scala、Zig、Lua、Elixir、Gleam、Clojure、Dart、Terraform、Nix、Prisma、SQL、MongoDB、JavaScript、YAML、JSON、Dockerfile、CSS、HTML、MQL、Luau。
+Go、Python、TypeScript、Rust、Java、C、C++、C#、F#、Lean 4、Ruby、PHP、Kotlin、Swift、Scala、Zig、Lua、Elixir、Gleam、Clojure、Dart、Terraform、Nix、Prisma、SQL、MongoDB、JavaScript、YAML、JSON、Dockerfile、CSS、HTML、MQL、Luau。
 
 完整的覆盖矩阵参见 [docs/reference/language-support.md](../../docs/reference/language-support.md)。
 

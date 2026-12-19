@@ -118,6 +118,16 @@ func WaitForDiagnosticsSettledDetail(ctx context.Context, client *LSPClient, uri
 	client.SubscribeToDiagnostics(cb)
 	defer client.UnsubscribeFromDiagnostics(cb)
 
+	// Lean says when it has finished a file, so its answer is used instead of
+	// guessing from a quiet window; see awaitLeanChecked.
+	if client.IsLean() && client.allOpen(uris) {
+		checked := client.awaitLeanChecked(ctx, uris, time.Duration(timeoutMs)*time.Millisecond)
+		if err := ctx.Err(); err != nil {
+			return false, false, err
+		}
+		return checked, false, nil
+	}
+
 	deadline := time.Now().Add(time.Duration(timeoutMs) * time.Millisecond)
 	const quietWindow = 500 * time.Millisecond
 

@@ -52,9 +52,12 @@ import (
 // in src/lspClient.ts for parity. References require full workspace indexing;
 // initialize can be slow on cold-start JVM-based servers.
 var requestTimeouts = map[string]time.Duration{
-	"initialize":                        300 * time.Second,
-	"textDocument/references":           120 * time.Second,
-	"textDocument/hover":                30 * time.Second,
+	"initialize":              300 * time.Second,
+	"textDocument/references": 120 * time.Second,
+	"textDocument/hover":      30 * time.Second,
+	// Lean: the caller bounds these two; see lean.go.
+	"textDocument/waitForDiagnostics":   300 * time.Second,
+	"$/lean/waitForILeans":              leanIndexWait,
 	"textDocument/completion":           30 * time.Second,
 	"textDocument/codeAction":           30 * time.Second,
 	"textDocument/definition":           30 * time.Second,
@@ -151,6 +154,8 @@ type docMeta struct {
 	// speculative session's edit) is left alone.
 	sentHash [32]byte
 	fromDisk bool
+	// openedAt is when didOpen was last sent; Lean reads a file's imports then.
+	openedAt time.Time
 }
 
 // LSPClient is the core LSP subprocess client. It spawns the LSP binary, handles
@@ -275,6 +280,12 @@ type LSPClient struct {
 	serverName       string
 	serverVersion    string
 	workspaceFolders []workspaceFolder
+
+	// Lean's reference index files as last reported to the server; see lean.go.
+	leanIndexMu   sync.Mutex
+	leanIndexSeen map[string]time.Time
+	// Parsed import lines by file, guarded by leanIndexMu.
+	leanImports map[string]leanFileImports
 
 	// semantic token legend (from initialize response)
 	legendMu        sync.RWMutex
@@ -1527,6 +1538,7 @@ func isGoplsPath(serverPath string) bool {
 // Initialize starts the LSP process and performs the LSP handshake.
 func (c *LSPClient) Initialize(ctx context.Context, rootDir string) error {
 	c.rootDir = rootDir
+	c.recordLeanIndex(rootDir)
 	// Passive and daemon clients are already connected over a socket, with
 	// their read loop running: there is no process to spawn, and calling
 	// start() failed with "exec: no command" on every connect= call (#74).
@@ -2221,6 +2233,9 @@ func (c *LSPClient) OpenDocument(ctx context.Context, uri, text, languageID stri
 	if alreadyOpen {
 		// Send didChange (full sync), increment version.
 		fromDisk := diskHasText(meta.filePath, text)
+		if c.leanImportsOutdated(uri, meta) {
+			return c.restartLeanFile(uri, text, fromDisk)
+		}
 		c.mu.Lock()
 		meta.version++
 		meta.sentHash = sha256.Sum256([]byte(text))
@@ -2248,6 +2263,7 @@ func (c *LSPClient) OpenDocument(ctx context.Context, uri, text, languageID stri
 		version:    1,
 		sentHash:   sha256.Sum256([]byte(text)),
 		fromDisk:   fromDisk,
+		openedAt:   time.Now(),
 	}
 	c.mu.Unlock()
 
@@ -2610,6 +2626,7 @@ func (c *LSPClient) ReopenDocument(ctx context.Context, uri string) error {
 	meta.version++
 	meta.sentHash = sha256.Sum256(data)
 	meta.fromDisk = true
+	meta.openedAt = time.Now()
 	c.openDocs[uri] = meta
 	c.mu.Unlock()
 
@@ -2910,11 +2927,16 @@ func (c *LSPClient) GetReferences(ctx context.Context, uri string, pos types.Pos
 
 	// Daemon mode: use the warmup gate with extended timeout and readiness checking.
 	if c.isDaemon {
+		c.syncLeanIndex(ctx, uri)
 		return GetReferencesWithWarmup(ctx, c, uri, pos, includeDecl)
 	}
 
 	// Direct mode: original behavior ($/progress + WaitForFileIndexed).
 	c.waitForWorkspaceReady(ctx)
+	if c.IsLean() {
+		c.syncLeanIndex(ctx, uri)
+		return c.getReferencesInternal(ctx, uri, pos, includeDecl)
+	}
 	_ = c.WaitForFileIndexed(ctx, uri, 15000)
 	return c.getReferencesInternal(ctx, uri, pos, includeDecl)
 }
@@ -2971,6 +2993,12 @@ func (c *LSPClient) GetWorkspaceSymbols(ctx context.Context, query string) ([]ty
 		return []types.SymbolInformation{}, nil
 	}
 	c.ensureWorkspaceReady(ctx)
+	if c.IsLean() {
+		if !c.hasLeanProject() {
+			return []types.SymbolInformation{}, nil
+		}
+		c.syncLeanIndex(ctx, "")
+	}
 	result, err := c.sendRequest(ctx, "workspace/symbol", map[string]any{
 		"query": query,
 	})
@@ -2995,6 +3023,7 @@ func (c *LSPClient) PrepareCallHierarchy(ctx context.Context, uri string, pos ty
 		return []types.CallHierarchyItem{}, nil
 	}
 	c.ensureWorkspaceReady(ctx)
+	c.syncLeanIndex(ctx, uri)
 	result, err := c.sendRequest(ctx, "textDocument/prepareCallHierarchy", map[string]any{
 		"textDocument": map[string]any{"uri": uri},
 		"position":     pos,
@@ -3218,6 +3247,7 @@ func (c *LSPClient) RenameSymbol(ctx context.Context, uri string, pos types.Posi
 		logging.Log(logging.LevelDebug, "server does not support rename")
 		return nil, nil
 	}
+	c.syncLeanIndex(ctx, uri)
 	result, err := c.sendRequest(ctx, "textDocument/rename", map[string]any{
 		"textDocument": map[string]any{"uri": uri},
 		"position":     pos,

@@ -380,6 +380,10 @@ func (m *SessionManager) Evaluate(ctx context.Context, sessionID, scope string, 
 		note = strings.TrimSpace(note + " " + silentSettleNote)
 	}
 
+	if session.Client.IsLean() {
+		note = strings.TrimSpace(note + " " + session.Client.LeanImportersNote(waitURIs))
+	}
+
 	// session.Client is normally non-nil; guard anyway because the rest of this
 	// method already tolerates a nil client when there are no baselines to diff.
 	activeProgress := session.Client != nil && session.Client.HasActiveProgress()

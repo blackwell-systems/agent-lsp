@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="#tools"><img src="https://img.shields.io/badge/CI--verified_tools-65%2F65-brightgreen.svg" alt="CI Coverage"></a>
-  <a href="#multi-language-support"><img src="https://img.shields.io/badge/languages-34_CI--verified-brightgreen.svg" alt="Languages"></a>
+  <a href="#multi-language-support"><img src="https://img.shields.io/badge/languages-35_CI--verified-brightgreen.svg" alt="Languages"></a>
   <a href="https://github.com/blackwell-systems/mcp-assert"><img src="https://raw.githubusercontent.com/blackwell-systems/mcp-assert/main/assets/badge-passing.svg?v=3" alt="mcp-assert: passing" height="20"></a>
   <a href="https://agentskills.io"><img src="../../assets/badge-agentskills.svg" alt="Agent Skills"></a>
   <a href="https://github.com/blackwell-systems/agent-lsp"><img src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/blackwell-systems/agent-lsp/badges/assets/downloads-badge.json" alt="downloads"></a>
@@ -17,7 +17,7 @@
   <a href="https://github.com/blackwell-systems"><img src="https://raw.githubusercontent.com/blackwell-systems/blackwell-docs-theme/main/badge-trademark.svg" alt="Blackwell Systems"></a>
 </p>
 
-**بنية تحتية لذكاء الشيفرة موجَّهة لوكلاء الذكاء الاصطناعي.** 66 أداة، و34 لغة مُتحقَّقًا منها عبر CI، و24 سير عمل للوكلاء. ملف Go تنفيذي واحد.
+**بنية تحتية لذكاء الشيفرة موجَّهة لوكلاء الذكاء الاصطناعي.** 66 أداة، و35 لغة مُتحقَّقًا منها عبر CI، و24 سير عمل للوكلاء. ملف Go تنفيذي واحد.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/blackwell-systems/agent-lsp/main/install.sh | sh && agent-lsp init
@@ -82,7 +82,7 @@ agent-lsp هو **خادم MCP** يُنسِّق خوادم LSP القائمة (go
 
 كل تنفيذ آخر لـ MCP-LSP يُدرِج اللغات المدعومة في ملف تهيئة. لا أحد منها يُشغِّل خادم اللغة الفعلي في CI للتحقق من أنه يعمل.
 
-يُشغِّل CI الخاص بـ agent-lsp **34 خادم لغة حقيقيًا** على قواعد شيفرة تثبيتية حقيقية عند كل push: Go وPython وTypeScript وRust وJava وC وC++ وC# وF# وRuby وPHP وKotlin وSwift وScala وZig وLua وElixir وGleam وClojure وDart وTerraform وNix وPrisma وSQL وMongoDB وMQL، وغيرها. حين نقول "يعمل مع gopls"، فهذا ادعاء مُتحقَّق منه وآلي، لا أمنية.
+يُشغِّل CI الخاص بـ agent-lsp **35 خادم لغة حقيقيًا** على قواعد شيفرة تثبيتية حقيقية عند كل push: Go وPython وTypeScript وRust وJava وC وC++ وC# وF# وLean 4 وRuby وPHP وKotlin وSwift وScala وZig وLua وElixir وGleam وClojure وDart وTerraform وNix وPrisma وSQL وMongoDB وMQL، وغيرها. حين نقول "يعمل مع gopls"، فهذا ادعاء مُتحقَّق منه وآلي، لا أمنية.
 
 ### التنفيذ التخميني
 
@@ -318,7 +318,7 @@ go install github.com/blackwell-systems/agent-lsp/cmd/agent-lsp@latest
 | C / C++ | `clangd` | `apt install clangd` / `brew install llvm` |
 | Ruby | `solargraph` | `gem install solargraph` |
 
-القائمة الكاملة للغات المدعومة الـ34 في [docs/reference/language-support.md](../../docs/reference/language-support.md).
+القائمة الكاملة للغات المدعومة الـ35 في [docs/reference/language-support.md](../../docs/reference/language-support.md).
 
 ### الخطوة 3: تحقَّق من الإعداد
 
@@ -399,7 +399,7 @@ start_lsp(root_dir="/your/project")
 | القدرة | التفاصيل |
 |------------|---------|
 | الأدوات | **65** |
-| اللغات (مُتحقَّق منها عبر CI) | **34**، اختبارات تكامل شاملة عند كل push |
+| اللغات (مُتحقَّق منها عبر CI) | **35**، اختبارات تكامل شاملة عند كل push |
 | سيرورات عمل الوكلاء (المهارات) | **24**، إجراءات مُسمّاة متعددة الخطوات، قابلة للاكتشاف عبر MCP `prompts/list` |
 | التنفيذ التخميني | **8 أدوات**، محاكاة التغييرات قبل الكتابة إلى القرص |
 | فرض الأطوار | **4 مهارات**، تحظر بيئة التشغيل استدعاءات الأدوات خارج الترتيب مع إرشاد استرداد |
@@ -422,9 +422,9 @@ start_lsp(root_dir="/your/project")
 
 ## دعم اللغات المتعددة
 
-34 لغة، مُتحقَّق منها بشكل شامل عبر CI مقابل خوادم لغة حقيقية عند كل تشغيل CI. لا يختبر أيُّ تنفيذ آخر لـ MCP-LSP ولو لغة واحدة في CI.
+35 لغة، مُتحقَّق منها بشكل شامل عبر CI مقابل خوادم لغة حقيقية عند كل تشغيل CI. لا يختبر أيُّ تنفيذ آخر لـ MCP-LSP ولو لغة واحدة في CI.
 
-Go وPython وTypeScript وRust وJava وC وC++ وC# وF# وRuby وPHP وKotlin وSwift وScala وZig وLua وElixir وGleam وClojure وDart وTerraform وNix وPrisma وSQL وMongoDB وJavaScript وYAML وJSON وDockerfile وCSS وHTML وMQL.
+Go وPython وTypeScript وRust وJava وC وC++ وC# وF# وLean 4 وRuby وPHP وKotlin وSwift وScala وZig وLua وElixir وGleam وClojure وDart وTerraform وNix وPrisma وSQL وMongoDB وJavaScript وYAML وJSON وDockerfile وCSS وHTML وMQL.
 
 راجع [docs/reference/language-support.md](../../docs/reference/language-support.md) للاطلاع على مصفوفة التغطية الكاملة.
 

@@ -53,6 +53,7 @@ var knownServers = []lspServerDef{
 	{Language: "dockerfile", Binary: "docker-langserver", Args: []string{"--stdio"}, DisplayName: "docker-langserver"},
 	{Language: "csharp", Binary: "csharp-ls", Args: nil, DisplayName: "csharp-ls"},
 	{Language: "fsharp", Binary: "fsautocomplete", Args: nil, DisplayName: "fsautocomplete"},
+	{Language: "lean4", Binary: "lake", Args: []string{"serve"}, DisplayName: "lean4 (lake serve)"},
 	{Language: "kotlin", Binary: "kotlin-language-server", Args: nil, DisplayName: "kotlin-language-server"},
 	{Language: "lua", Binary: "lua-language-server", Args: nil, DisplayName: "lua-language-server"},
 	{Language: "swift", Binary: "sourcekit-lsp", Args: nil, DisplayName: "sourcekit-lsp"},
@@ -91,6 +92,9 @@ var rootMarkers = map[string]string{
 	"build.zig":           "zig",
 	"Package.swift":       "swift",
 	"build.sbt":           "scala",
+	"lakefile.toml":       "lean4",
+	"lakefile.lean":       "lean4",
+	"lean-toolchain":      "lean4",
 }
 
 // extLanguages maps file extensions to language IDs.
@@ -126,6 +130,7 @@ var extLanguages = map[string]string{
 	".fs":     "fsharp",
 	".fsi":    "fsharp",
 	".fsx":    "fsharp",
+	".lean":   "lean4",
 	".kt":     "kotlin",
 	".kts":    "kotlin",
 	".lua":    "lua",

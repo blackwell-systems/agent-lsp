@@ -13,6 +13,7 @@ import (
 //	package.json  → language "typescript"
 //	Cargo.toml    → language "rust"
 //	pyproject.toml or setup.py → language "python"
+//	lakefile.toml or lakefile.lean → language "lean4"
 //	.git          → language "" (fallback)
 //
 // Returns ("", "", nil) when no marker is found at or above the file's directory.
@@ -54,6 +55,8 @@ func inferWorkspaceRoot(filePath string) (root, languageID string, err error) {
 		{"pom.xml", "java"},
 		{"build.sbt", "scala"},
 		{".terraform.lock.hcl", "terraform"},
+		{"lakefile.toml", "lean4"},
+		{"lakefile.lean", "lean4"},
 		{"Gemfile", "ruby"},
 		{"composer.json", "php"},
 		{".git", ""},

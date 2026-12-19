@@ -106,15 +106,24 @@ func HandleGetReferences(ctx context.Context, client *lsp.LSPClient, args map[st
 	if err != nil {
 		return res, err
 	}
+	leanNote := ""
+	if client.IsLean() {
+		leanNote = leanUnindexedNote(client, renamedSymbolAt(filePath, client.RootDir(), line, col))
+	}
 	if len(locs) == 0 {
 		hint := referencesEmptyHint
-		if note := noteIndexCoverage(ctx, client); note != "" {
+		if leanNote != "" {
+			hint += " Note: " + leanNote + "."
+		} else if note := noteIndexCoverage(ctx, client); note != "" && !client.IsLean() {
 			hint += " Note: " + note + "."
 		}
 		return appendHint(res, hint), nil
 	}
 	if fallbackUsed {
 		return appendHint(res, fuzzyFallbackProvenanceHint), nil
+	}
+	if leanNote != "" {
+		return appendHint(res, "INCOMPLETE: "+leanNote+"."), nil
 	}
 	return appendHint(res, "Use blast_radius for blast radius with test/non-test partitioning."), nil
 }

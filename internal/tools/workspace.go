@@ -107,6 +107,9 @@ func HandleRenameSymbol(ctx context.Context, client *lsp.LSPClient, args map[str
 	// Skipped when the caller excluded files on purpose.
 	var coverageHint string
 	if len(globs) == 0 {
+		if note := leanUnindexedNote(client, oldName); note != "" {
+			return types.ErrorResult("not renamed: " + note + ". To rename without them, pass those files in exclude_globs."), nil
+		}
 		if missed := unrenamedMentions(rootDir, filePath, oldName, result); len(missed) > 0 {
 			select {
 			case <-ctx.Done():

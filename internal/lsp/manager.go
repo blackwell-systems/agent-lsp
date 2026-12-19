@@ -673,6 +673,8 @@ func inferLanguageID(entry config.ServerEntry) string {
 		return "csharp"
 	case "fs", "fsi", "fsx":
 		return "fsharp"
+	case "lean":
+		return "lean4"
 	case "kt", "kts":
 		return "kotlin"
 	case "ml", "mli":
@@ -734,6 +736,8 @@ func LanguageIDFromPath(path string) string {
 		return "csharp"
 	case ".fs", ".fsi", ".fsx":
 		return "fsharp"
+	case ".lean":
+		return "lean4"
 	case ".hs", ".lhs":
 		return "haskell"
 	case ".rb", ".rake", ".gemspec":

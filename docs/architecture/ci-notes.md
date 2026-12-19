@@ -22,6 +22,8 @@ Implementation details for contributors and maintainers about the language serve
 
 **Gleam:** Requires `gleam build --target javascript` before tests (no Erlang on CI runners). The import path in fixtures uses `person` (not `fixture/person`). The built-in LSP (`gleam lsp`) passes 17 capabilities: Tier 1 (start_lsp, open_document, get_diagnostics, hover), symbols, definition, references, completions, format, code_actions, prepare_rename, rename, server_capabilities, workspace_folders, type_definition, format_range, apply_edit, detect_servers, close_document, did_change_watched_files, and symbol_source. Workspace symbols fails (not implemented upstream, gleam-lang/gleam#5191). Declaration, type_hierarchy, find_callers, semantic_tokens, signature_help, highlights, inlay_hints, and go_to_implementation skip (server does not advertise support).
 
+**Lean 4 (lake serve):** Runs in `multi-lang-lean` with a pinned toolchain (checksummed download, no elan). The fixture is built first, because Lean answers workspace-wide queries from build output. The job also runs the live tests in `internal/tools/lean_live_test.go`: waiting for slow proofs, refusing a rename in a project that is not built, and following changed imports.
+
 **Elixir (elixir-ls):** Runs with `continue-on-error: true` using `erlef/setup-beam@v1` (Elixir 1.16 / OTP 26). 16 verified capabilities: Tier 1 (start_lsp, open_document, get_diagnostics, hover), definition, references, completions, workspace_symbols, format, signature_help, find_callers, code_actions, server_capabilities, workspace_folders, format_range, apply_edit, detect_servers, close_document, did_change_watched_files. **Known limitation:** `list_symbols` (symbols) fails because ElixirLS needs more compile time than the 20s init wait provides. **Not supported by ElixirLS:** declaration, type_hierarchy, semantic_tokens, highlights, inlay_hints, prepare_rename, rename, type_definition, go_to_implementation, symbol_source.
 
 **Clojure (clojure-lsp), Nix (nil), Dart (dart language-server), MongoDB (mongodb-language-server):** CI-verified as of the `ci-coverage-expansion` IMPL.
@@ -126,7 +128,7 @@ Runs deterministic assertions against agent-lsp through the MCP stdio transport 
 
 | File | Job | What it tests |
 |---|---|---|
-| `test/multi_lang_test.go` | `multi-lang-core`, `multi-lang-extended`, + per-language jobs | Tier 1 + 34 Tier 2 tools across 34 language servers |
+| `test/multi_lang_test.go` | `multi-lang-core`, `multi-lang-extended`, + per-language jobs | Tier 1 + 34 Tier 2 tools across 35 language servers |
 | `test/speculative_test.go` | `speculative-test` | All 8 simulation tools across 8 languages in parallel |
 | `test/error_paths_test.go` | `unit-and-smoke` | 11 bad-input subtests (out-of-bounds positions, nonexistent files, invalid session IDs); asserts well-formed errors, not crashes |
 | `test/consistency_test.go` | (none) | `TestCrossLanguageConsistency`: structural shape validation for 4 tools across Go, TypeScript, Python, Rust in parallel. Not run in CI: the `multi-lang-core` job's `-run "TestMultiLanguage/^(Go\|TypeScript\|Python\|Rust\|Kotlin)$"` pattern does not match it. Run locally with `go test -v -run TestCrossLanguageConsistency ./test/` |

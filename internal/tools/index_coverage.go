@@ -183,6 +183,9 @@ func indexOnlyOpenedExtensions(binary, serverName string) map[string]bool {
 // coverage (budget exhaustion, walk errors, cancellation) also yields the
 // caveat — it is the honest wording when coverage cannot be established.
 func noteIndexCoverage(ctx context.Context, client *lsp.LSPClient) string {
+	if client.IsLean() {
+		return leanUnindexedNote(client)
+	}
 	name, _ := client.GetServerInfo()
 	exts := indexOnlyOpenedExtensions(client.ServerBinary(), name)
 	if exts == nil {
@@ -219,6 +222,9 @@ func noteIndexCoverageMulti(ctx context.Context, clients []*lsp.LSPClient) strin
 	for _, c := range clients {
 		if c == nil || !c.IsInitialized() || !c.HasCapability("workspaceSymbolProvider") {
 			continue
+		}
+		if note := leanUnindexedNote(c); note != "" {
+			return note
 		}
 		// Same eligibility gate as noteIndexCoverage: only servers verified to
 		// index opened documents only can produce a coverage artifact, and the

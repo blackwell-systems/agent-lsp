@@ -33,12 +33,9 @@ const (
 // from the edit is the visible symptom: it is either a comment or string that
 // was never going to be renamed, or a real reference the server did not see.
 func unrenamedMentions(root, targetFile, symbol string, edit any) []string {
-	name := lastNamePart(symbol)
-	if root == "" || name == "" {
-		return nil
-	}
+	word := wholeWord(symbol)
 	ext := filepath.Ext(targetFile)
-	if ext == "" {
+	if root == "" || word == nil || ext == "" {
 		return nil
 	}
 	edited := map[string]bool{}
@@ -47,9 +44,28 @@ func unrenamedMentions(root, targetFile, symbol string, edit any) []string {
 			edited[filepath.Clean(uripkg.URIToPath(t.URI))] = true
 		}
 	}
-	word := regexp.MustCompile(`(^|[^\p{L}\p{N}_])` + regexp.QuoteMeta(name) + `([^\p{L}\p{N}_]|$)`)
+	return sourceFilesMentioning(root, ext, word, func(path string) bool { return edited[filepath.Clean(path)] })
+}
 
-	var missed []string
+// wholeWord matches any of the symbols' last name parts as a whole word, or is
+// nil when there are none.
+func wholeWord(symbols ...string) *regexp.Regexp {
+	var names []string
+	for _, s := range symbols {
+		if n := lastNamePart(s); n != "" {
+			names = append(names, regexp.QuoteMeta(n))
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	return regexp.MustCompile(`(^|[^\p{L}\p{N}_])(` + strings.Join(names, "|") + `)([^\p{L}\p{N}_]|$)`)
+}
+
+// sourceFilesMentioning lists the files under root with the extension whose
+// text matches word (any text when nil), leaving out those skip accepts.
+func sourceFilesMentioning(root, ext string, word *regexp.Regexp, skip func(path string) bool) []string {
+	var found []string
 	visited := 0
 	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -62,7 +78,7 @@ func unrenamedMentions(root, targetFile, symbol string, edit any) []string {
 			}
 			return nil
 		}
-		if filepath.Ext(path) != ext || edited[filepath.Clean(path)] {
+		if filepath.Ext(path) != ext || skip(path) {
 			return nil
 		}
 		if visited++; visited > renameScanMaxFiles {
@@ -71,13 +87,16 @@ func unrenamedMentions(root, targetFile, symbol string, edit any) []string {
 		if info, err := d.Info(); err != nil || info.Size() > renameScanMaxFileSize {
 			return nil
 		}
-		if b, err := os.ReadFile(path); err == nil && word.Match(b) {
-			missed = append(missed, path)
+		if word != nil {
+			if b, err := os.ReadFile(path); err != nil || !word.Match(b) {
+				return nil
+			}
 		}
+		found = append(found, path)
 		return nil
 	})
-	sort.Strings(missed)
-	return missed
+	sort.Strings(found)
+	return found
 }
 
 // lastNamePart returns the final dot-separated part of a cursor token:
@@ -97,12 +116,14 @@ func unrenamedHint(symbol string, missed []string) string {
 	if len(missed) == 0 {
 		return ""
 	}
-	shown := missed
-	more := ""
-	if len(shown) > renameScanMaxReported {
-		more = " and " + itoa(len(missed)-renameScanMaxReported) + " more"
-		shown = shown[:renameScanMaxReported]
-	}
 	return "WARNING: " + itoa(len(missed)) + " other file(s) mention " + lastNamePart(symbol) + " but are not part of this rename: " +
-		strings.Join(shown, ", ") + more + ". If those are real references (not comments or strings), the language server had not loaded them yet: wait a moment and run rename_symbol again."
+		shortList(missed) + ". If those are real references (not comments or strings), the language server had not loaded them yet: wait a moment and run rename_symbol again."
+}
+
+// shortList joins files, naming at most renameScanMaxReported of them.
+func shortList(files []string) string {
+	if len(files) <= renameScanMaxReported {
+		return strings.Join(files, ", ")
+	}
+	return strings.Join(files[:renameScanMaxReported], ", ") + " and " + itoa(len(files)-renameScanMaxReported) + " more"
 }

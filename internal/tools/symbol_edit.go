@@ -476,6 +476,12 @@ func unverifiedNoReferences(ctx context.Context, client *lsp.LSPClient, filePath
 	if !client.IsWorkspaceLoaded() {
 		return "the workspace is still being indexed, so references may be missing. Retry when indexing finishes (start_lsp with ready_timeout_seconds waits for it)."
 	}
+	if client.IsLean() {
+		if note := leanUnindexedNote(client, symbolPath); note != "" {
+			return note + "."
+		}
+		return ""
+	}
 	if note := noteIndexCoverage(ctx, client); note != "" {
 		return note + ", so references in those files are not known."
 	}

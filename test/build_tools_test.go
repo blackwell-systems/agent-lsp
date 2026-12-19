@@ -13,7 +13,7 @@ import (
 func testRunBuild(t *testing.T, ctx context.Context, session *mcp.ClientSession, lang langConfig) toolResult {
 	t.Helper()
 	switch lang.id {
-	case "go", "typescript", "python", "rust", "csharp", "swift", "zig", "kotlin":
+	case "go", "typescript", "python", "rust", "csharp", "swift", "zig", "kotlin", "lean4":
 		// known build dispatch supported
 	default:
 		return toolResult{tool: "run_build", status: "skip", detail: "no build dispatch for " + lang.id}
