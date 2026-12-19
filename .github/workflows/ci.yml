@@ -866,7 +866,7 @@ jobs:
           # Pin the installer to a tag and verify its checksum before running it.
           url="https://raw.githubusercontent.com/roswell/roswell/v26.10.119/scripts/install-for-ci.sh"
           expected="c142561c1c7813879865f0f4f81ebd41973713dea269dabd199a14c40e1aa81b"
-          curl -fsSL "$url" -o "$RUNNER_TEMP/install-for-ci.sh"
+          curl -fsSL --retry 3 --retry-all-errors --connect-timeout 20 "$url" -o "$RUNNER_TEMP/install-for-ci.sh"
           echo "$expected  $RUNNER_TEMP/install-for-ci.sh" | sha256sum -c -
           sh "$RUNNER_TEMP/install-for-ci.sh"
 
@@ -879,19 +879,34 @@ jobs:
           # already exists, then copies launchers from that checkout. Clone and pin
           # first so the installed scripts and loaded systems match these revisions.
           local_projects="$HOME/.roswell/local-projects"
+          # This step makes about twenty downloads, and one that hangs or is
+          # refused used to fail the job. Only the downloads are retried: the
+          # commit checks below still fail at once.
+          retry() {
+            for attempt in 1 2 3; do
+              if "$@"; then return 0; fi
+              echo "attempt $attempt failed: $*" >&2
+              if [ "$attempt" -lt 3 ]; then sleep $((attempt * 10)); fi
+            done
+            return 1
+          }
+          clone_fresh() {
+            rm -rf "$2" # what an interrupted attempt left behind
+            timeout 120 git clone --quiet "$1" "$2"
+          }
           clone_pinned() {
             owner="$1"
             repo="$2"
             commit="$3"
             dir="$local_projects/$owner/$repo"
             mkdir -p "$(dirname "$dir")"
-            git clone --quiet "https://github.com/$owner/$repo.git" "$dir"
+            retry clone_fresh "https://github.com/$owner/$repo.git" "$dir"
             git -C "$dir" checkout --quiet "$commit"
             test "$(git -C "$dir" rev-parse HEAD)" = "$commit"
           }
           # Lem's pinned lem.asd invokes qlot while Roswell installs it.
           clone_pinned fukamachi qlot 0929984f5037891b4b0eba6ef2aa1f200d57a9fb
-          ros install qlot
+          retry ros install qlot
           clone_pinned lem-project lem d3ff8bd07388e1fd05d82bb1412b2d0986caff36
           clone_pinned lem-project micros 08c313476bf436d72bcd5cd8f4e494d9f9323d08
           clone_pinned lem-project lem-mailbox 12d629541da440fadf771b0225a051ae65fa342a
@@ -910,7 +925,7 @@ jobs:
           clone_pinned theangelperalta cl-objc 5b59c1643c66700e007637c658cc966b59551839
           clone_pinned aiffc cl-sdl3 47c90b54715aba23752b70d382a3eb310172cd34
           clone_pinned cxxxr cl-lsp 83be8428d01fba0ba4de6eee1c3985414232d666
-          ros install lem-project/lem cxxxr/cl-lsp
+          retry ros install lem-project/lem cxxxr/cl-lsp
           # The installed launcher uses plain `ros -Q`, whose ASDF lacks
           # :LOCAL-NICKNAMES. Load the pinned Qlot setup at runtime so Lem's
           # ASDF 3.3 is used, and expose both source trees to Quicklisp.
