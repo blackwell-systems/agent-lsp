@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, Semantic Versioning.
 
-## [Unreleased]
+## [0.30.0] - 2026-12-18
 
 ### Added
 - **Lean 4 support** through Lean's own language server (`lake serve`), auto-detected for `.lean` files, with `run_build` and `run_tests` through Lake, and verified in CI. Diagnostics, hover, definitions, references, callers, cross-file rename, completions and workspace symbols all work, and build errors keep the expected types and remaining goals. `inspect_symbol` also shows the goals left to prove at a position in a proof, and the expected type at a `sorry` or `_`. Lean needs handling that other servers do not:
@@ -12,12 +12,12 @@ The format is based on Keep a Changelog, Semantic Versioning.
   - An open file is reloaded when something it imports changes, so answers in it do not come from the old version.
   - Previews name the files that import the edited one, which Lean does not check until the edit is built.
 - **Haskell support** through haskell-language-server (`ghcup install hls`), auto-detected for `.hs` and `.lhs`, with `run_build` and `run_tests` through Cabal, and verified in CI:
-  - References, callers, `blast_radius`, rename and safe delete cover the whole project. The server knows only the components that have a file open, so a rename in a library left the executables and tests broken; agent-lsp now opens the files that mention the symbol first, and says so or refuses when one cannot be loaded.
-  - `get_diagnostics` confirms a clean file within a few seconds. The server sends nothing for one, so it used to wait 25 seconds and report the file as unconfirmed.
-  - A function's own signature and equations no longer count as uses of it, its signature is treated as part of it, and symbols are found by name without the module around them.
+  - References, callers, `blast_radius`, rename and safe delete cover the whole project. The server knows only the components that have a file open, so agent-lsp first opens the files that mention the symbol. When one cannot be loaded, the search tools name it, and rename and safe delete refuse.
+  - `get_diagnostics` confirms a clean file within a few seconds. The server sends nothing for one, so agent-lsp waits for its type check to finish instead.
+  - A function's own signature and equations do not count as uses of it, its signature is treated as part of it, and symbols are found by name without the module around them.
 
 ### Fixed
-- **Short symbol names are looked up correctly.** The position of a symbol was the first place its letters occurred in the line, so for `def f` or `func c()` it was inside the keyword. `blast_radius` found no callers, and `safe_delete_symbol` could delete a function that was in use.
+- **Short symbol names are looked up correctly.** The position of a symbol was the first place its letters occurred in the line, so for `def f` or `func c()` it was inside the keyword. `blast_radius` now lists the callers of such symbols, and `safe_delete_symbol` sees their uses and refuses to delete them.
 - **`replace_symbol_body` no longer duplicates a one-line function.** It inserted the new body below and left the old one in place; it now refuses and points to `apply_edit`.
 - **`start_lsp` accepts `scope` as an array of paths** ([#95](https://github.com/blackwell-systems/agent-lsp/pull/95)), as its description says; an array was refused before the tool ran. A single path string still works, empty entries are ignored, and an empty `scope` no longer restarts a running server. The input schema now lists `scope` as an array of strings. Contributed by [@oh-meh](https://github.com/oh-meh).
 
