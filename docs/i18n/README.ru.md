@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="#tools"><img src="https://img.shields.io/badge/CI--verified_tools-65%2F65-brightgreen.svg" alt="CI Coverage"></a>
-  <a href="#multi-language-support"><img src="https://img.shields.io/badge/languages-35_CI--verified-brightgreen.svg" alt="Languages"></a>
+  <a href="#multi-language-support"><img src="https://img.shields.io/badge/languages-36_CI--verified-brightgreen.svg" alt="Languages"></a>
   <a href="https://github.com/blackwell-systems/mcp-assert"><img src="https://raw.githubusercontent.com/blackwell-systems/mcp-assert/main/assets/badge-passing.svg?v=3" alt="mcp-assert: passing" height="20"></a>
   <a href="https://agentskills.io"><img src="../../assets/badge-agentskills.svg" alt="Agent Skills"></a>
   <a href="https://github.com/blackwell-systems/agent-lsp"><img src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/blackwell-systems/agent-lsp/badges/assets/downloads-badge.json" alt="downloads"></a>
@@ -17,7 +17,7 @@
   <a href="https://github.com/blackwell-systems"><img src="https://raw.githubusercontent.com/blackwell-systems/blackwell-docs-theme/main/badge-trademark.svg" alt="Blackwell Systems"></a>
 </p>
 
-**Инфраструктура интеллектуального анализа кода для AI-агентов.** 66 инструментов, 35 языка, проверенных в CI, 24 рабочих процесса для агентов. Единый бинарный файл Go.
+**Инфраструктура интеллектуального анализа кода для AI-агентов.** 66 инструментов, 36 языка, проверенных в CI, 24 рабочих процесса для агентов. Единый бинарный файл Go.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/blackwell-systems/agent-lsp/main/install.sh | sh && agent-lsp init
@@ -82,7 +82,7 @@ agent-lsp — это **MCP-сервер**, который оркестрируе
 
 Все прочие реализации MCP-LSP перечисляют поддерживаемые языки в конфигурационном файле. Ни одна из них не запускает реальный языковой сервер в CI, чтобы убедиться, что он работает.
 
-CI agent-lsp запускает **35 реальных языковых сервера** против реальных фикстурных кодовых баз при каждом push: Go, Python, TypeScript, Rust, Java, C, C++, C#, F#, Lean 4, Ruby, PHP, Kotlin, Swift, Scala, Zig, Lua, Elixir, Gleam, Clojure, Dart, Terraform, Nix, Prisma, SQL, MongoDB, MQL и другие. Когда мы говорим «работает с gopls», это проверенное, автоматизированное утверждение, а не надежда.
+CI agent-lsp запускает **36 реальных языковых сервера** против реальных фикстурных кодовых баз при каждом push: Go, Python, TypeScript, Rust, Java, C, C++, C#, F#, Lean 4, Haskell, Ruby, PHP, Kotlin, Swift, Scala, Zig, Lua, Elixir, Gleam, Clojure, Dart, Terraform, Nix, Prisma, SQL, MongoDB, MQL и другие. Когда мы говорим «работает с gopls», это проверенное, автоматизированное утверждение, а не надежда.
 
 ### Спекулятивное выполнение
 
@@ -318,7 +318,7 @@ go install github.com/blackwell-systems/agent-lsp/cmd/agent-lsp@latest
 | C / C++ | `clangd` | `apt install clangd` / `brew install llvm` |
 | Ruby | `solargraph` | `gem install solargraph` |
 
-Полный список из 35 поддерживаемых языков в [docs/reference/language-support.md](../../docs/reference/language-support.md).
+Полный список из 36 поддерживаемых языков в [docs/reference/language-support.md](../../docs/reference/language-support.md).
 
 ### Шаг 3: Проверьте настройку
 
@@ -399,7 +399,7 @@ start_lsp(root_dir="/your/project")
 | Возможность | Детали |
 |------------|---------|
 | Инструменты | **65** |
-| Языки (проверенные в CI) | **35**, сквозные интеграционные тесты при каждом push |
+| Языки (проверенные в CI) | **36**, сквозные интеграционные тесты при каждом push |
 | Рабочие процессы агентов (навыки) | **24**, именованные многошаговые процедуры, обнаруживаемые через MCP `prompts/list` |
 | Спекулятивное выполнение | **8 инструментов**, симуляция изменений перед записью на диск |
 | Принуждение к фазам | **4 навыка**, среда выполнения блокирует внеочередные вызовы инструментов с руководством по восстановлению |
@@ -422,9 +422,9 @@ start_lsp(root_dir="/your/project")
 
 ## Поддержка нескольких языков
 
-35 языка, сквозная проверка в CI против реальных языковых серверов при каждом запуске CI. Ни одна другая реализация MCP-LSP не тестирует в CI ни одного языка.
+36 языка, сквозная проверка в CI против реальных языковых серверов при каждом запуске CI. Ни одна другая реализация MCP-LSP не тестирует в CI ни одного языка.
 
-Go, Python, TypeScript, Rust, Java, C, C++, C#, F#, Lean 4, Ruby, PHP, Kotlin, Swift, Scala, Zig, Lua, Elixir, Gleam, Clojure, Dart, Terraform, Nix, Prisma, SQL, MongoDB, JavaScript, YAML, JSON, Dockerfile, CSS, HTML, MQL.
+Go, Python, TypeScript, Rust, Java, C, C++, C#, F#, Lean 4, Haskell, Ruby, PHP, Kotlin, Swift, Scala, Zig, Lua, Elixir, Gleam, Clojure, Dart, Terraform, Nix, Prisma, SQL, MongoDB, JavaScript, YAML, JSON, Dockerfile, CSS, HTML, MQL.
 
 Полную матрицу покрытия см. в [docs/reference/language-support.md](../../docs/reference/language-support.md).
 

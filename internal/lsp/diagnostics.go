@@ -120,8 +120,13 @@ func WaitForDiagnosticsSettledDetail(ctx context.Context, client *LSPClient, uri
 
 	// Lean says when it has finished a file, so its answer is used instead of
 	// guessing from a quiet window; see awaitLeanChecked.
-	if client.IsLean() && client.allOpen(uris) {
-		checked := client.awaitLeanChecked(ctx, uris, time.Duration(timeoutMs)*time.Millisecond)
+	// haskell-language-server has a request that serves the same purpose.
+	if (client.IsLean() || client.IsHaskell()) && client.allOpen(uris) {
+		await := client.awaitLeanChecked
+		if client.IsHaskell() {
+			await = client.awaitHaskellChecked
+		}
+		checked := await(ctx, uris, time.Duration(timeoutMs)*time.Millisecond)
 		if err := ctx.Err(); err != nil {
 			return false, false, err
 		}

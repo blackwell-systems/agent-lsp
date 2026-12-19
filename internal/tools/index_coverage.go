@@ -159,6 +159,8 @@ var indexOnlyOpenedServers = []struct {
 	binary, serverName string
 	exts               []string
 }{
+	// Verified on 2.15.0: files of components without an open file are unknown.
+	{binary: "haskell-language-server-wrapper", exts: []string{".hs", ".lhs"}},
 	// Verified on v2.4.2 through 2.5.0 (issue #42).
 	{binary: "mql-lsp-server", serverName: "MQL Language Server", exts: []string{".mq4", ".mq5", ".mqh"}},
 }

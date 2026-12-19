@@ -54,8 +54,11 @@ func HandleRenameSymbol(ctx context.Context, client *lsp.LSPClient, args map[str
 		languageID = "plaintext"
 	}
 
+	usesNote := ""
 	computeRename := func() (any, error) {
 		return WithDocument[any](ctx, client, filePath, languageID, func(fileURI string) (any, error) {
+			// First, because the files it loads belong in the answer.
+			usesNote = uncoveredUses(ctx, client, renamedSymbolAt(filePath, client.RootDir(), line, col))
 			pos := types.Position{Line: line - 1, Character: col - 1}
 			res, rErr := client.RenameSymbol(ctx, fileURI, pos, newName)
 			if rErr != nil {
@@ -71,6 +74,9 @@ func HandleRenameSymbol(ctx context.Context, client *lsp.LSPClient, args map[str
 	result, wErr := computeRename()
 	if wErr != nil {
 		return types.ErrorResult(fmt.Sprintf("rename_symbol: %s", wErr)), nil
+	}
+	if usesNote != "" && len(extractStringSlice(args, "exclude_globs")) == 0 {
+		return types.ErrorResult("not renamed: " + usesNote + ". To rename without them, pass those files in exclude_globs."), nil
 	}
 
 	// Apply glob exclusions if provided.
@@ -107,9 +113,6 @@ func HandleRenameSymbol(ctx context.Context, client *lsp.LSPClient, args map[str
 	// Skipped when the caller excluded files on purpose.
 	var coverageHint string
 	if len(globs) == 0 {
-		if note := leanUnindexedNote(client, oldName); note != "" {
-			return types.ErrorResult("not renamed: " + note + ". To rename without them, pass those files in exclude_globs."), nil
-		}
 		if missed := unrenamedMentions(rootDir, filePath, oldName, result); len(missed) > 0 {
 			select {
 			case <-ctx.Done():

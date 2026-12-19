@@ -114,6 +114,12 @@ var runners = map[string]languageRunner{
 		testCmd:   "dotnet",
 		testArgs:  []string{"test", "--logger", "console;verbosity=detailed"},
 	},
+	"haskell": {
+		buildCmd:  "cabal",
+		buildArgs: []string{"build", "all"},
+		testCmd:   "cabal",
+		testArgs:  []string{"test", "all"},
+	},
 	"lean4": {
 		buildCmd:  "lake",
 		buildArgs: []string{"build"},

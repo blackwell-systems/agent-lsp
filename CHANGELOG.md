@@ -11,9 +11,14 @@ The format is based on Keep a Changelog, Semantic Versioning.
   - In a project that is not built, Lean knows the uses in open files only. `find_references`, `find_callers` and `blast_radius` name the files that are missing, and `rename_symbol` and `safe_delete_symbol` refuse until `lake build` has run. New build output is picked up without a restart.
   - An open file is reloaded when something it imports changes, so answers in it do not come from the old version.
   - Previews name the files that import the edited one, which Lean does not check until the edit is built.
+- **Haskell support** through haskell-language-server (`ghcup install hls`), auto-detected for `.hs` and `.lhs`, with `run_build` and `run_tests` through Cabal, and verified in CI:
+  - References, callers, `blast_radius`, rename and safe delete cover the whole project. The server knows only the components that have a file open, so a rename in a library left the executables and tests broken; agent-lsp now opens the files that mention the symbol first, and says so or refuses when one cannot be loaded.
+  - `get_diagnostics` confirms a clean file within a few seconds. The server sends nothing for one, so it used to wait 25 seconds and report the file as unconfirmed.
+  - A function's own signature and equations no longer count as uses of it, its signature is treated as part of it, and symbols are found by name without the module around them.
 
 ### Fixed
-- **`blast_radius` finds one-letter and other short names.** The position of a symbol was the first place its name occurred in the line, so for `def f` or `func c()` it was inside the keyword and no callers were found.
+- **Short symbol names are looked up correctly.** The position of a symbol was the first place its letters occurred in the line, so for `def f` or `func c()` it was inside the keyword. `blast_radius` found no callers, and `safe_delete_symbol` could delete a function that was in use.
+- **`replace_symbol_body` no longer duplicates a one-line function.** It inserted the new body below and left the old one in place; it now refuses and points to `apply_edit`.
 - **`start_lsp` accepts `scope` as an array of paths** ([#95](https://github.com/blackwell-systems/agent-lsp/pull/95)), as its description says; an array was refused before the tool ran. A single path string still works, empty entries are ignored, and an empty `scope` no longer restarts a running server. The input schema now lists `scope` as an array of strings. Contributed by [@oh-meh](https://github.com/oh-meh).
 
 ## [0.29.1] - 2026-12-18

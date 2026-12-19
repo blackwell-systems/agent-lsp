@@ -13,7 +13,7 @@ import (
 func testRunBuild(t *testing.T, ctx context.Context, session *mcp.ClientSession, lang langConfig) toolResult {
 	t.Helper()
 	switch lang.id {
-	case "go", "typescript", "python", "rust", "csharp", "swift", "zig", "kotlin", "lean4":
+	case "go", "typescript", "python", "rust", "csharp", "swift", "zig", "kotlin", "lean4", "haskell":
 		// known build dispatch supported
 	default:
 		return toolResult{tool: "run_build", status: "skip", detail: "no build dispatch for " + lang.id}
@@ -53,7 +53,7 @@ func testRunBuild(t *testing.T, ctx context.Context, session *mcp.ClientSession,
 func testRunTests(t *testing.T, ctx context.Context, session *mcp.ClientSession, lang langConfig) toolResult {
 	t.Helper()
 	switch lang.id {
-	case "go", "typescript", "python", "rust", "csharp", "swift", "zig", "kotlin":
+	case "go", "typescript", "python", "rust", "csharp", "swift", "zig", "kotlin", "haskell":
 		// known test dispatch supported
 	default:
 		return toolResult{tool: "run_tests", status: "skip", detail: "no test dispatch for " + lang.id}

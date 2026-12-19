@@ -83,8 +83,10 @@ func HandleGetReferences(ctx context.Context, client *lsp.LSPClient, args map[st
 		languageID = "plaintext"
 	}
 
+	usesNote := ""
 	fileURI := CreateFileURI(filePath)
 	locs, wErr := WithDocument[[]types.Location](ctx, client, filePath, languageID, func(fURI string) ([]types.Location, error) {
+		usesNote = uncoveredUses(ctx, client, renamedSymbolAt(filePath, client.RootDir(), line, col))
 		pos := types.Position{Line: line - 1, Character: col - 1}
 		return client.GetReferences(ctx, fURI, pos, includeDecl)
 	})
@@ -106,15 +108,11 @@ func HandleGetReferences(ctx context.Context, client *lsp.LSPClient, args map[st
 	if err != nil {
 		return res, err
 	}
-	leanNote := ""
-	if client.IsLean() {
-		leanNote = leanUnindexedNote(client, renamedSymbolAt(filePath, client.RootDir(), line, col))
-	}
 	if len(locs) == 0 {
 		hint := referencesEmptyHint
-		if leanNote != "" {
-			hint += " Note: " + leanNote + "."
-		} else if note := noteIndexCoverage(ctx, client); note != "" && !client.IsLean() {
+		if usesNote != "" {
+			hint += " Note: " + usesNote + "."
+		} else if note := noteIndexCoverage(ctx, client); note != "" && !client.IsLean() && !client.IsHaskell() {
 			hint += " Note: " + note + "."
 		}
 		return appendHint(res, hint), nil
@@ -122,8 +120,8 @@ func HandleGetReferences(ctx context.Context, client *lsp.LSPClient, args map[st
 	if fallbackUsed {
 		return appendHint(res, fuzzyFallbackProvenanceHint), nil
 	}
-	if leanNote != "" {
-		return appendHint(res, "INCOMPLETE: "+leanNote+"."), nil
+	if usesNote != "" {
+		return appendHint(res, "INCOMPLETE: "+usesNote+"."), nil
 	}
 	return appendHint(res, "Use blast_radius for blast radius with test/non-test partitioning."), nil
 }

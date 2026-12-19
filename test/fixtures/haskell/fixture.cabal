@@ -1,0 +1,28 @@
+cabal-version:      2.4
+name:               fixture
+version:            0.1.0.0
+build-type:         Simple
+
+common shared
+    default-language: Haskell2010
+    build-depends:    base
+    ghc-options:      -Wall
+
+library
+    import:           shared
+    hs-source-dirs:   src
+    exposed-modules:  Fixture.Person
+                      Fixture.Greeter
+
+executable demo
+    import:           shared
+    hs-source-dirs:   app
+    main-is:          Main.hs
+    build-depends:    fixture
+
+test-suite spec
+    import:           shared
+    type:             exitcode-stdio-1.0
+    hs-source-dirs:   test
+    main-is:          Spec.hs
+    build-depends:    fixture

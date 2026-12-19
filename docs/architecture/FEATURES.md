@@ -297,7 +297,7 @@ Machine-readable feature inventory for AI analysis. Dense structured lists for t
 - Agents calling `destroy_session` after `preview_edit` (which auto-cleans up) no longer see a confusing error
 
 **Total: 66 tools** (60 core tools, 3 intent aliases, 3 phase-enforcement tools; 63 non-phase tools)
-- **CI-verified:** every tool except `refactor` across the language matrix (including `set_log_level` verified separately across all 35 languages, and the 3 phase enforcement tools verified via mcp-assert); `refactor` is verified end to end against gopls v0.24 in the unit suite
+- **CI-verified:** every tool except `refactor` across the language matrix (including `set_log_level` verified separately across all 36 languages, and the 3 phase enforcement tools verified via mcp-assert); `refactor` is verified end to end against gopls v0.24 in the unit suite
 - **ToolAnnotations:** All 66 tools set `Title`, `ReadOnlyHint`, `DestructiveHint`, and `OpenWorldHint` (`OpenWorldHint` is false on every tool). `ReadOnlyHint` is true on 37 tools, which MCP clients can auto-approve without human confirmation; `rename_symbol` is not one of them, since it writes unless `dry_run` is set. `DestructiveHint` is true on 10 tools (`apply_edit`, `rename_symbol`, `refactor`, `replace_symbol_body`, `safe_delete_symbol`, `safe_apply_edit`, `safe_edit`, `execute_command`, `did_change_watched_files`, `import_cache`). `IdempotentHint` is set on only 7 tools: true on `start_lsp`, `restart_lsp_server`, `add_workspace_folder`, `remove_workspace_folder`, `set_log_level`, `deactivate_skill`; false on `activate_skill`
 - **jsonschema struct tags:** 219 tags across the Args structs in `cmd/agent-lsp`; nearly all parameters carry a description (the `language_id` fields of `open_document`, `format_document`, and `format_range` do not)
 - **1-indexed coordinates:** All line/column parameters are 1-based (editor convention)
@@ -477,7 +477,7 @@ warnings: [roots that failed indexing]
 
 ---
 
-## Languages (35 CI-verified)
+## Languages (36 CI-verified)
 
 | Language | Server Binary | CI Status | Notes |
 |----------|---------------|-----------|-------|
@@ -498,6 +498,7 @@ warnings: [roots that failed indexing]
 | C# | `csharp-ls` | passing | `dotnet tool install -g csharp-ls` |
 | F# | `fsautocomplete` | passing | `dotnet tool install -g fsautocomplete` |
 | Lean 4 | `lake` | passing | `serverArgs: ["serve"]`; build the project first |
+| Haskell | `haskell-language-server-wrapper` | passing | `ghcup install hls`, `serverArgs: ["--lsp"]` |
 | Kotlin | `kotlin-language-server` | passing | GitHub releases; 1.3.13 runs on Java 21 |
 | Lua | `lua-language-server` | passing | GitHub releases |
 | Luau | `luau-lsp` | passing | GitHub releases; `supportsFormatting=false` (format tools skip) |
@@ -519,7 +520,7 @@ warnings: [roots that failed indexing]
 | MongoDB | `mongodb-language-server` | passing | completion only (no hover or diagnostics); extracted from the vscode VSIX at `dist/languageServer.js`; mongo:7 service container |
 | MQL | `mql-lsp-server` | passing | pinned release with sha256 check |
 
-**Tier 1 (Core 4 tools):** `start_lsp`, `open_document`, `get_diagnostics`, `inspect_symbol`, verified for all 35 languages; MongoDB is checked through completion, the only feature its server offers
+**Tier 1 (Core 4 tools):** `start_lsp`, `open_document`, `get_diagnostics`, `inspect_symbol`, verified for all 36 languages; MongoDB is checked through completion, the only feature its server offers
 **Tier 2 (Extended 34 tools):** verified per-language; coverage varies by server capabilities
 
 ### CI Tool Coverage Matrix (Tier 2)
@@ -530,9 +531,9 @@ The per-language, per-tool results are generated from CI's own summary table and
 
 | Tier | Languages | Count | Notes |
 |------|-----------|-------|-------|
-| Current | all 35 languages above | 35 | |
+| Current | all 36 languages above | 36 | |
 | Tier 3 candidates | Bash (bash-language-server) | 1 | good hover and completions; definition/references limited |
-| Tier 4 — skip for now | Haskell (ghcup slow), OCaml (opam nontrivial), Elm (niche), R (niche) | 4 | CI complexity blockers |
+| Tier 4 — skip for now | OCaml (opam nontrivial), Elm (niche), R (niche) | 3 | CI complexity blockers |
 
 ### Adding a New Language: Required Steps
 
@@ -1389,6 +1390,7 @@ locs, err := client.GetDefinition(ctx, fileURI, lsp.Position{Line: 10, Character
 | `multi-lang-scala` | Scala | ubuntu-latest | continue-on-error; 30min timeout |
 | `multi-lang-gleam` | Gleam | ubuntu-latest | |
 | `multi-lang-lean` | Lean 4 | ubuntu-latest | |
+| `multi-lang-haskell` | Haskell | ubuntu-latest | |
 | `multi-lang-elixir` | Elixir | ubuntu-latest | continue-on-error; erlef/setup-beam@v1 (Elixir 1.16/OTP 26) |
 | `multi-lang-prisma` | Prisma | ubuntu-latest | continue-on-error |
 | `multi-lang-sql` | SQL (sqls, postgres-language-server) | ubuntu-latest | postgres:16 service container; pg_isready health check |

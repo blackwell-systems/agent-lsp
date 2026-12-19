@@ -55,7 +55,8 @@ var requestTimeouts = map[string]time.Duration{
 	"initialize":              300 * time.Second,
 	"textDocument/references": 120 * time.Second,
 	"textDocument/hover":      30 * time.Second,
-	// Lean: the caller bounds these two; see lean.go.
+	// The caller bounds these three; see haskell.go and lean.go.
+	"textDocument/codeLens":             300 * time.Second,
 	"textDocument/waitForDiagnostics":   300 * time.Second,
 	"$/lean/waitForILeans":              leanIndexWait,
 	"textDocument/completion":           30 * time.Second,
@@ -2403,6 +2404,11 @@ func (c *LSPClient) HasPublishedDiagnostics(uri string) bool {
 // ReopenDocument after an edit), so a subsequent wait and read observe only
 // freshly published notifications instead of a stale cached publication.
 func (c *LSPClient) ResetDiagnostics(uri string) {
+	// haskell-language-server does not publish the same diagnostics twice, so
+	// the last publication stays true until it sends another.
+	if c.IsHaskell() {
+		return
+	}
 	c.diagMu.Lock()
 	defer c.diagMu.Unlock()
 	delete(c.diags, NormalizeFileURI(uri))
@@ -2599,8 +2605,9 @@ func (c *LSPClient) ReopenDocument(ctx context.Context, uri string) error {
 	// it again when it is reopened, so after a close and open every hover or
 	// definition request failed with "No check results found" and no
 	// diagnostics were published. Send the disk content as a full change
-	// instead, which it checks.
-	if c.isFsAutoComplete() {
+	// instead, which it checks. haskell-language-server publishes nothing for
+	// a reopened file whose diagnostics are unchanged; a change is cheaper.
+	if c.isFsAutoComplete() || c.IsHaskell() {
 		data, err := os.ReadFile(meta.filePath)
 		if err != nil {
 			return fmt.Errorf("reopen read %s: %w", meta.filePath, err)
@@ -2962,7 +2969,13 @@ func (c *LSPClient) getReferencesInternal(ctx context.Context, uri string, pos t
 	if err != nil {
 		return nil, err
 	}
-	return parseLocationsFlat(result), nil
+	refs := parseLocationsFlat(result)
+	if !includeDecl && len(refs) > 0 && c.IsHaskell() {
+		if defs, defErr := c.GetDefinition(ctx, uri, pos); defErr == nil {
+			refs = dropHaskellDeclarations(refs, defs)
+		}
+	}
+	return refs, nil
 }
 
 // GetDocumentSymbols returns document symbols normalized to []types.DocumentSymbol.
@@ -2983,7 +2996,14 @@ func (c *LSPClient) GetDocumentSymbols(ctx context.Context, uri string) ([]types
 	if c.isJDTLS() && (result == nil || string(result) == "null" || string(result) == "[]") {
 		logging.Log(logging.LevelInfo, fmt.Sprintf("jdtls documentSymbol returned empty for %s (raw: %s)", uri, string(result)))
 	}
-	return NormalizeDocumentSymbols(result)
+	syms, err := NormalizeDocumentSymbols(result)
+	if c.IsHaskell() {
+		syms = unwrapHaskellModule(syms)
+		if b, readErr := os.ReadFile(uripkg.URIToPath(uri)); readErr == nil {
+			includeHaskellSignatures(syms, strings.Split(string(b), "\n"))
+		}
+	}
+	return syms, err
 }
 
 // GetWorkspaceSymbols queries workspace symbols.
@@ -3815,8 +3835,10 @@ var watcherSkipDirs = map[string]bool{
 	"venv":         true,
 	".next":        true,
 	".cache":       true,
-	".idea":        true,
-	".vscode":      true,
+	// Cabal build output.
+	"dist-newstyle": true,
+	".idea":         true,
+	".vscode":       true,
 }
 
 // Watcher fd-bounding limits (issue #18). On macOS the fsnotify kqueue backend

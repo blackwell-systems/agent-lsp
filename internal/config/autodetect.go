@@ -40,10 +40,12 @@ var knownServers = map[string]ServerSpec{
 	"fsharp": {Binary: "fsautocomplete", Args: nil, Extensions: []string{"fs", "fsi", "fsx"}},
 	// Lean 4: Lake starts the server with the project's own toolchain and
 	// dependencies.
-	"lean4":  {Binary: "lake", Args: []string{"serve"}, Extensions: []string{"lean"}},
-	"java":   {Binary: "jdtls", Args: nil, Extensions: []string{"java"}},
-	"kotlin": {Binary: "kotlin-language-server", Args: nil, Extensions: []string{"kt", "kts"}},
-	"php":    {Binary: "intelephense", Args: []string{"--stdio"}, Extensions: []string{"php", "phtml"}},
+	"lean4": {Binary: "lake", Args: []string{"serve"}, Extensions: []string{"lean"}},
+	// Haskell: the wrapper starts the server built for the project's GHC.
+	"haskell": {Binary: "haskell-language-server-wrapper", Args: []string{"--lsp"}, Extensions: []string{"hs", "lhs"}},
+	"java":    {Binary: "jdtls", Args: nil, Extensions: []string{"java"}},
+	"kotlin":  {Binary: "kotlin-language-server", Args: nil, Extensions: []string{"kt", "kts"}},
+	"php":     {Binary: "intelephense", Args: []string{"--stdio"}, Extensions: []string{"php", "phtml"}},
 	// MQL4/MQL5 via mql-language-server. LanguageID "mql" is intentionally not
 	// "mql4"/"mql5": the server treats an unrecognized languageId as unknown and
 	// resolves the dialect per file (extension, includer edges, content sniffing),

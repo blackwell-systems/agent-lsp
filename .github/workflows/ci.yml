@@ -609,6 +609,36 @@ jobs:
           GOWORK=off go test -v -run "TestMultiLanguage/^Lean$" ./test/ -timeout 10m
           GOWORK=off go test -v -run "^TestLean_" ./internal/tools/ -timeout 10m
 
+  # Haskell via haskell-language-server
+  multi-lang-haskell:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: 'go.mod'
+          cache: true
+
+      # GHCup is part of the runner image and verifies its downloads. The server
+      # works only with the GHC versions it was built for, so both are pinned;
+      # bump them together. GHC is usually preinstalled in this version.
+      - name: Install GHC and haskell-language-server
+        run: |
+          GHC_VERSION=9.14.1
+          HLS_VERSION=2.15.0.0
+          ghcup install ghc "$GHC_VERSION" --set
+          ghcup install hls "$HLS_VERSION" --set
+          ghcup whereis bindir >> "$GITHUB_PATH"
+
+      - name: Build Haskell fixture
+        run: cd test/fixtures/haskell && cabal build all
+
+      - name: Run Haskell tests
+        run: |
+          GOWORK=off go test -v -run "TestMultiLanguage/^Haskell$" ./test/ -timeout 10m
+          GOWORK=off go test -v -run "^TestHaskell_" ./internal/tools/ -timeout 10m
+
   # Elixir via elixir-ls
   multi-lang-elixir:
     runs-on: ubuntu-latest

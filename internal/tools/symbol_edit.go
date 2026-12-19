@@ -266,6 +266,18 @@ func HandleReplaceSymbolBody(ctx context.Context, client *lsp.LSPClient, args ma
 	bodyStartPos := types.Position{Line: bodyStartLine, Character: 0}
 	bodyEndPos := loc.Range.End
 
+	if client.IsHaskell() {
+		start, reason := haskellBodyStart(symbolPath, newBody, loc)
+		if reason != "" {
+			return types.ErrorResult("not replaced: " + reason), nil
+		}
+		bodyStartPos = start
+	} else if bodyStartLine > bodyEndPos.Line {
+		// There is no line after the declaration to replace. The edit used to
+		// insert new_body below it and leave the old body in place.
+		return types.ErrorResult(fmt.Sprintf("not replaced: %q is written on one line (%d), so its body cannot be told from its declaration. Use apply_edit with old_text and new_text to replace the whole line.", symbolPath, loc.Range.Start.Line+1)), nil
+	}
+
 	fileURI := CreateFileURI(loc.FilePath)
 	edit := map[string]any{
 		"changes": map[string]any{
@@ -420,7 +432,7 @@ func HandleSafeDeleteSymbol(ctx context.Context, client *lsp.LSPClient, args map
 			if dotIdx := strings.LastIndex(searchName, "."); dotIdx >= 0 {
 				searchName = searchName[dotIdx+1:]
 			}
-			if col := strings.Index(lines[refPos.Line], searchName); col >= 0 {
+			if col := nameColumn(lines[refPos.Line], searchName); col >= 0 {
 				refPos.Character = utf16Offset(lines[refPos.Line], col) // LSP columns are UTF-16, not bytes
 			}
 		}
@@ -432,6 +444,7 @@ func HandleSafeDeleteSymbol(ctx context.Context, client *lsp.LSPClient, args map
 	if !client.AwaitCapability(ctx, "referencesProvider") {
 		return types.ErrorResult("cannot verify that the symbol is unused: this language server does not support find references. Check usages another way before deleting."), nil
 	}
+	loadHaskellUses(ctx, client, symbolPath)
 	refs, err := client.GetReferences(ctx, fileURI, refPos, false)
 	if err != nil {
 		return types.ErrorResult(fmt.Sprintf("get references: %s", err)), nil
@@ -442,6 +455,10 @@ func HandleSafeDeleteSymbol(ctx context.Context, client *lsp.LSPClient, args map
 	}
 	if reason := unverifiedNoReferences(ctx, client, loc.FilePath, symbolPath); reason != "" {
 		return types.ErrorResult("not deleted: the server reported no references, but " + reason), nil
+	}
+
+	if client.IsHaskell() {
+		loc.Range.Start = haskellCommentStart(loc.FilePath, loc.Range.Start)
 	}
 
 	// Delete the entire symbol range.
@@ -476,8 +493,8 @@ func unverifiedNoReferences(ctx context.Context, client *lsp.LSPClient, filePath
 	if !client.IsWorkspaceLoaded() {
 		return "the workspace is still being indexed, so references may be missing. Retry when indexing finishes (start_lsp with ready_timeout_seconds waits for it)."
 	}
-	if client.IsLean() {
-		if note := leanUnindexedNote(client, symbolPath); note != "" {
+	if client.IsLean() || client.IsHaskell() {
+		if note := uncoveredUses(ctx, client, symbolPath); note != "" {
 			return note + "."
 		}
 		return ""

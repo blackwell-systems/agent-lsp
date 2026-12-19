@@ -432,6 +432,7 @@ var (
 	reBuildCSharp     = regexp.MustCompile(`^([^(]+)\((\d+),(\d+)\): error [A-Z]+\d+: (.+)$`)
 	reBuildSwift      = regexp.MustCompile(`^([^:]+):(\d+):(\d+): error: (.+)$`)
 	reBuildZig        = regexp.MustCompile(`^([^:]+):(\d+):(\d+): error: (.+)$`)
+	reBuildGHC        = regexp.MustCompile(`^([^:\s][^:]*\.l?hs):(?:(\d+):(\d+)(?:-\d+)?|\((\d+),(\d+)\)-\(\d+,\d+\)): error:(.*)$`)
 	reBuildLean       = regexp.MustCompile(`^error: ([^:]+\.lean):(\d+):(\d+): (.+)$`)
 	reBuildKotlin     = regexp.MustCompile(`^e: ([^:]+): \((\d+), (\d+)\): error: (.+)$`)
 )
@@ -578,6 +579,9 @@ func parseBuildErrors(lang string, output []byte) []BuildError {
 	case "lean4":
 		errors = parseLeanBuildErrors(lines)
 
+	case "haskell":
+		errors = parseGHCBuildErrors(lines)
+
 	case "kotlin":
 		for _, line := range lines {
 			m := reBuildKotlin.FindStringSubmatch(line)
@@ -596,6 +600,32 @@ func parseBuildErrors(lang string, output []byte) []BuildError {
 	}
 
 	return errors
+}
+
+// parseGHCBuildErrors reads GHC's errors from cabal or stack output. The line
+// that gives the position carries only an error code; the explanation is the
+// indented text below it, which ends at the source excerpt.
+func parseGHCBuildErrors(lines []string) []BuildError {
+	var errs []BuildError
+	inError := false
+	for _, line := range lines {
+		if m := reBuildGHC.FindStringSubmatch(line); m != nil {
+			l, _ := strconv.Atoi(m[2] + m[4])
+			col, _ := strconv.Atoi(m[3] + m[5])
+			errs = append(errs, BuildError{File: m[1], Line: l, Column: col, Message: strings.TrimSpace(m[6])})
+			inError = true
+			continue
+		}
+		text := strings.TrimSpace(line)
+		if text == "" || text == "|" || !strings.HasPrefix(line, " ") {
+			inError = false
+		}
+		if inError {
+			last := &errs[len(errs)-1]
+			last.Message = strings.TrimSpace(last.Message + "\n" + text)
+		}
+	}
+	return errs
 }
 
 // parseLeanBuildErrors reads lake build output. An error is

@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // inferWorkspaceRoot walks the directory tree from filePath upward, searching
@@ -14,6 +15,7 @@ import (
 //	Cargo.toml    → language "rust"
 //	pyproject.toml or setup.py → language "python"
 //	lakefile.toml or lakefile.lean → language "lean4"
+//	cabal.project, stack.yaml or a .cabal file → language "haskell"
 //	.git          → language "" (fallback)
 //
 // Returns ("", "", nil) when no marker is found at or above the file's directory.
@@ -57,6 +59,9 @@ func inferWorkspaceRoot(filePath string) (root, languageID string, err error) {
 		{".terraform.lock.hcl", "terraform"},
 		{"lakefile.toml", "lean4"},
 		{"lakefile.lean", "lean4"},
+		{"cabal.project", "haskell"},
+		{"stack.yaml", "haskell"},
+		{"*.cabal", "haskell"},
 		{"Gemfile", "ruby"},
 		{"composer.json", "php"},
 		{".git", ""},
@@ -65,6 +70,13 @@ func inferWorkspaceRoot(filePath string) (root, languageID string, err error) {
 	for {
 		for _, m := range markers {
 			candidate := filepath.Join(dir, m.name)
+			if strings.HasPrefix(m.name, "*") {
+				// Named after the package, as in mypkg.cabal.
+				if found, _ := filepath.Glob(candidate); len(found) > 0 {
+					return dir, m.lang, nil
+				}
+				continue
+			}
 			_, statErr := os.Stat(candidate)
 			if statErr == nil {
 				// Marker found.

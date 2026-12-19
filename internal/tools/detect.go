@@ -54,6 +54,7 @@ var knownServers = []lspServerDef{
 	{Language: "csharp", Binary: "csharp-ls", Args: nil, DisplayName: "csharp-ls"},
 	{Language: "fsharp", Binary: "fsautocomplete", Args: nil, DisplayName: "fsautocomplete"},
 	{Language: "lean4", Binary: "lake", Args: []string{"serve"}, DisplayName: "lean4 (lake serve)"},
+	{Language: "haskell", Binary: "haskell-language-server-wrapper", Args: []string{"--lsp"}, DisplayName: "haskell-language-server"},
 	{Language: "kotlin", Binary: "kotlin-language-server", Args: nil, DisplayName: "kotlin-language-server"},
 	{Language: "lua", Binary: "lua-language-server", Args: nil, DisplayName: "lua-language-server"},
 	{Language: "swift", Binary: "sourcekit-lsp", Args: nil, DisplayName: "sourcekit-lsp"},
@@ -92,6 +93,8 @@ var rootMarkers = map[string]string{
 	"build.zig":           "zig",
 	"Package.swift":       "swift",
 	"build.sbt":           "scala",
+	"cabal.project":       "haskell",
+	"stack.yaml":          "haskell",
 	"lakefile.toml":       "lean4",
 	"lakefile.lean":       "lean4",
 	"lean-toolchain":      "lean4",
@@ -131,6 +134,8 @@ var extLanguages = map[string]string{
 	".fsi":    "fsharp",
 	".fsx":    "fsharp",
 	".lean":   "lean4",
+	".hs":     "haskell",
+	".lhs":    "haskell",
 	".kt":     "kotlin",
 	".kts":    "kotlin",
 	".lua":    "lua",
@@ -153,17 +158,18 @@ var extLanguages = map[string]string{
 
 // skipDirs are directory names that should never be walked.
 var skipDirs = map[string]bool{
-	"node_modules": true,
-	"target":       true,
-	"build":        true,
-	"dist":         true,
-	"vendor":       true,
-	".git":         true,
-	".svn":         true,
-	"__pycache__":  true,
-	".venv":        true,
-	"venv":         true,
-	".tox":         true,
+	"node_modules":  true,
+	"target":        true,
+	"build":         true,
+	"dist":          true,
+	"dist-newstyle": true, // Cabal
+	"vendor":        true,
+	".git":          true,
+	".svn":          true,
+	"__pycache__":   true,
+	".venv":         true,
+	"venv":          true,
+	".tox":          true,
 }
 
 // DetectedServer is a server found on PATH for a detected workspace language.

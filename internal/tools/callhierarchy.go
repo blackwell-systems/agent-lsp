@@ -102,6 +102,11 @@ func HandleCallHierarchy(ctx context.Context, client *lsp.LSPClient, args map[st
 		return types.TextResult(fmt.Sprintf("No call hierarchy item found at %s:%d:%d", filePath, line, col)), nil
 	}
 
+	usesNote := ""
+	if direction != "outgoing" {
+		usesNote = uncoveredUses(ctx, client, items[0].Name)
+	}
+
 	result := callHierarchyResult{Items: items}
 
 	for _, item := range items {
@@ -146,10 +151,8 @@ func HandleCallHierarchy(ctx context.Context, client *lsp.LSPClient, args map[st
 	if crossConcurrent && len(result.ConcurrentCallers) > 0 {
 		hint = fmt.Sprintf("%d caller(s) cross concurrent boundaries. These callers run in separate goroutines/threads. %s", len(result.ConcurrentCallers), hint)
 	}
-	if direction != "outgoing" && client.IsLean() {
-		if note := leanUnindexedNote(client, items[0].Name); note != "" {
-			hint = "INCOMPLETE: " + note + "."
-		}
+	if usesNote != "" {
+		hint = "INCOMPLETE: " + usesNote + "."
 	}
 	if OutputFormatFromContext(ctx) == "gcf" {
 		payload := buildCallHierarchyPayload(result, filePath)

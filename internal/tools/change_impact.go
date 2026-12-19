@@ -45,6 +45,18 @@ func isTestFile(path string) bool {
 		relative, err := filepath.Rel(root, path)
 		return err == nil && strings.HasPrefix(filepath.ToSlash(relative), "test/")
 	}
+	if ext := filepath.Ext(path); ext == ".hs" || ext == ".lhs" {
+		if name := strings.TrimSuffix(filepath.Base(path), ext); strings.HasSuffix(name, "Spec") || strings.HasSuffix(name, "Test") {
+			return true
+		}
+		root, _, err := config.InferWorkspaceRoot(path)
+		if err != nil || root == "" {
+			return false
+		}
+		relative, err := filepath.Rel(root, path)
+		top, _, _ := strings.Cut(filepath.ToSlash(relative), "/")
+		return err == nil && (top == "test" || top == "tests")
+	}
 	if strings.HasSuffix(path, "_test.go") {
 		return true
 	}
@@ -209,6 +221,15 @@ func analyzeChangeImpact(ctx context.Context, client *lsp.LSPClient, args map[st
 		return nil, impactError("Could not analyze any changed files. " + strings.Join(warnings, "; "))
 	}
 
+	coverageNote := ""
+	if len(allExports) > 0 {
+		names := make([]string, len(allExports))
+		for i, e := range allExports {
+			names[i] = e.Name
+		}
+		coverageNote = uncoveredUses(ctx, client, names...)
+	}
+
 	// Phase 1.5: Warmup. The first reference query on a cold workspace forces
 	// the language server to complete its full package/module load. Subsequent
 	// queries are fast. We do one blocking query (with full WaitForFileIndexed)
@@ -281,6 +302,9 @@ func analyzeChangeImpact(ctx context.Context, client *lsp.LSPClient, args map[st
 			refPath, err := URIToFilePath(loc.URI)
 			if err != nil {
 				continue
+			}
+			if refPath == ref.Symbol.File && client.IsHaskell() && loc.Range.Start.Line <= haskellHeaderEnd(refPath) {
+				continue // listed in its own module's exports, which is not a use
 			}
 			if isTestFile(refPath) {
 				testFilesSet[refPath] = true
@@ -371,14 +395,8 @@ func analyzeChangeImpact(ctx context.Context, client *lsp.LSPClient, args map[st
 	}
 
 	warnings = append(warnings, refWarnings...)
-	if client.IsLean() && len(allExports) > 0 {
-		names := make([]string, len(allExports))
-		for i, e := range allExports {
-			names[i] = e.Name
-		}
-		if note := leanUnindexedNote(client, names...); note != "" {
-			warnings = append(warnings, "warning: "+note)
-		}
+	if coverageNote != "" {
+		warnings = append(warnings, "warning: "+coverageNote)
 	}
 
 	// Build summary.
