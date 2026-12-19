@@ -147,3 +147,45 @@ func TestLean_OpenFileFollowsChangedImports(t *testing.T) {
 		t.Errorf("hover still answers from the old import: %s", got)
 	}
 }
+
+// Lean's hover does not include the goals, and answers "no goals" after a
+// sorry as well as after a finished proof.
+func TestLean_InspectSymbolShowsProofGoals(t *testing.T) {
+	ctx, client, dir := startLean(t, true)
+	file := filepath.Join(dir, "Goals.lean")
+	writeLean(t, file, `theorem both (p q : Prop) (hp : p) (hq : q) : p ∧ q := by
+  constructor
+  · exact hp
+  · sorry
+
+theorem term (p : Prop) (hp : p) : p := sorry
+
+def plain (n : Nat) : Nat := n + 1
+`)
+	for _, c := range []struct {
+		where     string
+		line, col int
+		want      []string
+		without   string
+	}{
+		{"before constructor", 2, 3, []string{"1 goal to prove", "⊢ p ∧ q", "hq : q"}, ""},
+		{"after constructor", 2, 14, []string{"2 goals to prove", "case left", "case right"}, "⊢ p ∧ q"},
+		{"after sorry", 4, 10, []string{"does not mean the theorem is proved"}, "to prove:"},
+		{"term sorry", 6, 41, []string{"Expected here", "⊢ p", "hp : p"}, ""},
+		{"outside a proof", 8, 30, []string{"n : Nat"}, "⊢"},
+	} {
+		r, err := HandleGetInfoOnLocation(ctx, client, map[string]any{"file_path": file, "line": c.line, "column": c.col})
+		if err != nil || r.IsError {
+			t.Fatalf("%s: %v %s", c.where, err, allText(r))
+		}
+		got := allText(r)
+		for _, w := range c.want {
+			if !strings.Contains(got, w) {
+				t.Errorf("%s: %q is missing from:\n%s", c.where, w, got)
+			}
+		}
+		if c.without != "" && strings.Contains(got, c.without) {
+			t.Errorf("%s: unexpected %q in:\n%s", c.where, c.without, got)
+		}
+	}
+}

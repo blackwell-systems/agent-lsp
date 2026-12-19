@@ -515,12 +515,26 @@ func HandleGetInfoOnLocation(ctx context.Context, client *lsp.LSPClient, args ma
 		languageID = client.LanguageIDForFile(filePath)
 	}
 
+	goals := ""
 	result, wErr := WithDocument[string](ctx, client, filePath, languageID, func(fileURI string) (string, error) {
 		pos := types.Position{Line: line - 1, Character: col - 1}
-		return client.GetInfoOnLocation(ctx, fileURI, pos)
+		info, err := client.GetInfoOnLocation(ctx, fileURI, pos)
+		if err != nil || !client.IsLean() {
+			return info, err
+		}
+		// What is left to prove is not part of Lean's hover.
+		if g, gErr := client.GetLeanGoals(ctx, fileURI, pos); gErr != nil {
+			goals = fmt.Sprintf("(The proof goals could not be read: %s)", gErr)
+		} else if source, rErr := os.ReadFile(filePath); rErr == nil {
+			goals = formatLeanGoals(g, string(source))
+		}
+		return info, nil
 	})
 	if wErr != nil {
 		return types.ErrorResult(fmt.Sprintf("inspect_symbol: %s", wErr)), nil
+	}
+	if goals != "" {
+		return appendHint(types.TextResult(strings.TrimSpace(goals+"\n\n"+result)), leanGoalsHint), nil
 	}
 	return appendHint(types.TextResult(result), "Use find_references to find all usages of this symbol."), nil
 }

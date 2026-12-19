@@ -3,6 +3,7 @@ package lsp
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/blackwell-systems/agent-lsp/internal/types"
 	uripkg "github.com/blackwell-systems/agent-lsp/internal/uri"
 )
 
@@ -373,4 +375,51 @@ func (c *LSPClient) LeanImportersNote(uris []string) string {
 	}
 	return fmt.Sprintf("Only the edited file was checked. %d file(s) import it (%s%s), and Lean checks those against the last compiled version, so errors this edit causes there are not shown. Run run_build after applying it.",
 		len(importers), strings.Join(shown, ", "), more)
+}
+
+// LeanGoals is what Lean has left to prove at a position.
+type LeanGoals struct {
+	// InProof is true inside a tactic proof; Goals are then the goals open at
+	// the position, none when all are closed.
+	InProof bool
+	Goals   []string
+	// Expected is the type wanted of the term at ExpectedRange, outside a
+	// tactic proof. Lean gives it for every term, not only for holes.
+	Expected      string
+	ExpectedRange types.Range
+}
+
+// GetLeanGoals asks Lean for the goals at a position. At the start of a tactic
+// they are the goals before it runs, at its end those after it.
+func (c *LSPClient) GetLeanGoals(ctx context.Context, uri string, pos types.Position) (LeanGoals, error) {
+	var out LeanGoals
+	params := map[string]any{"textDocument": map[string]any{"uri": uri}, "position": pos}
+	raw, err := c.sendRequest(ctx, "$/lean/plainGoal", params)
+	if err != nil {
+		return out, err
+	}
+	var tactic *struct {
+		Goals []string `json:"goals"`
+	}
+	if err := json.Unmarshal(raw, &tactic); err != nil {
+		return out, err
+	}
+	if tactic != nil {
+		out.InProof, out.Goals = true, tactic.Goals
+		return out, nil
+	}
+	if raw, err = c.sendRequest(ctx, "$/lean/plainTermGoal", params); err != nil {
+		return out, err
+	}
+	var term *struct {
+		Goal  string      `json:"goal"`
+		Range types.Range `json:"range"`
+	}
+	if err := json.Unmarshal(raw, &term); err != nil {
+		return out, err
+	}
+	if term != nil {
+		out.Expected, out.ExpectedRange = term.Goal, term.Range
+	}
+	return out, nil
 }

@@ -128,7 +128,7 @@ type GetCrossRepoReferencesArgs struct {
 func registerAnalysisTools(d toolDeps) {
 	addToolWithPhaseCheck(d, &mcp.Tool{
 		Name:        "inspect_symbol",
-		Description: "Get type information, documentation, and signature for a symbol at a specific location. Use this to understand what a function does, what type a variable has, or what a module exports before editing it. For finding all usages of the symbol, use find_references instead.",
+		Description: "Get type information, documentation, and signature for a symbol at a specific location. Use this to understand what a function does, what type a variable has, or what a module exports before editing it. In a Lean 4 proof it also shows the goals left to prove at that position. For finding all usages of the symbol, use find_references instead.",
 		Annotations: &mcp.ToolAnnotations{
 			Title:           "Inspect Symbol",
 			ReadOnlyHint:    true,

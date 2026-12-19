@@ -107,6 +107,7 @@ Install Lean with [elan](https://github.com/leanprover/elan) and configure `lean
 
 - **Build the project first** (`lake build`, or `run_build`). Lean finds uses in files that are not open only through build output. When files that mention a symbol have none, `find_references`, `find_callers` and `blast_radius` name them as missing from the result, and `rename_symbol` and `safe_delete_symbol` refuse. A build made while agent-lsp is running is picked up by the next query.
 - **Opening a file builds what it imports**, as in any Lean editor, and may take a while in a project using Mathlib: fetch its cache first (`lake exe cache get`).
+- **`inspect_symbol` shows the proof goals** at any position in a tactic proof, with the hypotheses in scope: before a tactic at its start, after it at the end of its line. On a `sorry` or `_` elsewhere it shows the expected type.
 - **Diagnostics are complete when they are returned**: agent-lsp waits for Lean to finish the file, including slow proofs.
 - **A previewed edit is checked in its own file only.** Lean checks importing files against the last compiled version, so the preview names the files that import the edited one; run `run_build` after applying.
 - `run_tests` runs `lake test`, which needs a `testDriver` in the lakefile. Formatting, type hierarchy and go-to-implementation are not offered by the server.

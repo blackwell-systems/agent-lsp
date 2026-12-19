@@ -4,10 +4,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/blackwell-systems/agent-lsp/internal/lsp"
+	"github.com/blackwell-systems/agent-lsp/internal/types"
 )
 
 func TestParseLeanBuildErrors(t *testing.T) {
@@ -89,6 +91,32 @@ func TestNameColumn_PrefersAWholeWord(t *testing.T) {
 	} {
 		if got := nameColumn(c.line, c.name); got != c.want {
 			t.Errorf("nameColumn(%q, %q) = %d, want %d", c.line, c.name, got, c.want)
+		}
+	}
+}
+
+func TestFormatLeanGoals(t *testing.T) {
+	at := func(from, to int) types.Range {
+		return types.Range{Start: types.Position{Character: from}, End: types.Position{Character: to}}
+	}
+	// 𝓝 is two UTF-16 units, which is how Lean counts columns.
+	source := "def 𝓝 : Nat := _ + x"
+	for _, c := range []struct {
+		name string
+		g    lsp.LeanGoals
+		want string // "" means nothing is shown
+	}{
+		{"no goal and no term", lsp.LeanGoals{}, ""},
+		{"one", lsp.LeanGoals{InProof: true, Goals: []string{"⊢ p"}}, "1 goal to prove:**\n```lean\n⊢ p\n```"},
+		{"two", lsp.LeanGoals{InProof: true, Goals: []string{"⊢ p", "⊢ q"}}, "2 goals to prove"},
+		{"closed", lsp.LeanGoals{InProof: true}, "does not mean the theorem is proved"},
+		{"hole", lsp.LeanGoals{Expected: "⊢ Nat", ExpectedRange: at(16, 17)}, "Expected here:**\n```lean\n⊢ Nat"},
+		{"finished term", lsp.LeanGoals{Expected: "⊢ Nat", ExpectedRange: at(20, 21)}, ""},
+		{"range outside the text", lsp.LeanGoals{Expected: "⊢ Nat", ExpectedRange: at(90, 91)}, ""},
+	} {
+		got := formatLeanGoals(c.g, source)
+		if c.want == "" && got != "" || !strings.Contains(got, c.want) {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
 }

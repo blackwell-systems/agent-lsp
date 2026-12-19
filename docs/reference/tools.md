@@ -383,8 +383,33 @@ A simple function that adds two numbers
 class Greeter
 ```
 
+**Expected output (Lean 4, at the end of `constructor` in a proof of `p ∧ q`)**
+
+````
+**2 goals to prove** (tactics work on the first):
+```lean
+case left
+p q : Prop
+hp : p
+hq : q
+⊢ p
+```
+```lean
+case right
+p q : Prop
+hp : p
+hq : q
+⊢ q
+```
+````
+
 **Notes**
 
+- In Lean 4, the goals left to prove at the position come first, followed by any
+  hover. At the start of a tactic they are the goals before it runs, at the end
+  of its line those after it. On a `sorry` or `_` outside a tactic proof, the
+  type expected there is shown. "No goals left" is not proof of completion: a
+  `sorry` or a failed tactic also closes the goal, so check `get_diagnostics`.
 - Returns an empty string when the server returns `null` (e.g. whitespace,
   punctuation, or a position with no symbol).
 - The server must declare `hoverProvider` capability; if it does not, the tool

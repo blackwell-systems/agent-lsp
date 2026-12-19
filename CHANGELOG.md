@@ -6,7 +6,7 @@ The format is based on Keep a Changelog, Semantic Versioning.
 ## [Unreleased]
 
 ### Added
-- **Lean 4 support** through Lean's own language server (`lake serve`), auto-detected for `.lean` files, with `run_build` and `run_tests` through Lake, and verified in CI. Diagnostics, hover, definitions, references, callers, cross-file rename, completions and workspace symbols all work, and build errors keep the expected types and remaining goals. Lean needs handling that other servers do not:
+- **Lean 4 support** through Lean's own language server (`lake serve`), auto-detected for `.lean` files, with `run_build` and `run_tests` through Lake, and verified in CI. Diagnostics, hover, definitions, references, callers, cross-file rename, completions and workspace symbols all work, and build errors keep the expected types and remaining goals. `inspect_symbol` also shows the goals left to prove at a position in a proof, and the expected type at a `sorry` or `_`. Lean needs handling that other servers do not:
   - Diagnostics wait until Lean has finished the file, so an error behind a slow proof is not missed.
   - In a project that is not built, Lean knows the uses in open files only. `find_references`, `find_callers` and `blast_radius` name the files that are missing, and `rename_symbol` and `safe_delete_symbol` refuse until `lake build` has run. New build output is picked up without a restart.
   - An open file is reloaded when something it imports changes, so answers in it do not come from the old version.
