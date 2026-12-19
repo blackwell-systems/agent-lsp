@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, Semantic Versioning.
 
-## [Unreleased]
+## [0.29.1] - 2026-12-18
 
 ### Fixed
 - **Files are opened with their language instead of "plaintext"** ([#94](https://github.com/blackwell-systems/agent-lsp/pull/94)): `.swift`, `.mjs`, `.cjs`, `.php`, `.zig`, `.scala`, `.h`, `.hpp`, MQL and other extensions reached the right language server but were announced as plain text, so SourceKit answered "No language service" and TypeScript's server listed no symbols. `.mts` and `.cts` files are now routed to the TypeScript server. Contributed by [@oh-meh](https://github.com/oh-meh).
