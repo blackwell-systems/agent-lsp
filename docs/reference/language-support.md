@@ -138,6 +138,7 @@ The cells below are generated from CI's own results (the summary table `TestMult
 | Dockerfile | pass | pass | — | — | pass | — | — | — | — | pass | — | pass | — |
 | C# | pass | — | pass | pass | pass | pass | pass | — | — | pass | — | pass | — |
 | F# | pass | pass | pass | pass | pass | pass | — | — | — | pass | pass | pass | — |
+| Lean 4 | pass | pass | pass | pass | pass | pass | — | — | — | pass | pass | pass | pass |
 | Kotlin | pass | pass | pass | pass | pass | pass | pass | — | — | pass | — | pass | — |
 | Lua | pass | pass | — | pass | pass | pass | pass | — | — | pass | — | pass | — |
 | Luau | pass | pass | pass | pass | pass | pass | — | — | — | pass | — | pass | — |
