@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -109,23 +110,26 @@ func StartedMessage(ready bool, waitedSeconds int) string {
 }
 
 // ParseScopePaths extracts scope paths from the args value.
-// Accepts a single string, a JSON-encoded array string, or []interface{} (JSON array).
+// Accepts a single string, a JSON-encoded array string, or a list of strings.
 func ParseScopePaths(raw any) []string {
 	switch v := raw.(type) {
 	case string:
 		if v == "" {
 			return nil
 		}
-		// If the string looks like a JSON array, decode it.
-		// This handles the case where a typed string field receives
-		// a JSON array from the client (e.g., scope: ["a", "b"]).
+		// If the string looks like a JSON array, decode it: clients that can
+		// only send a string pass several paths as scope: "[\"a\", \"b\"]".
+		// Empty entries are dropped, as for a real array, so "[]" and
+		// "[\"\"]" name no path instead of becoming one.
 		if strings.HasPrefix(strings.TrimSpace(v), "[") {
 			var arr []string
-			if json.Unmarshal([]byte(v), &arr) == nil && len(arr) > 0 {
-				return arr
+			if json.Unmarshal([]byte(v), &arr) == nil {
+				return slices.DeleteFunc(arr, func(p string) bool { return p == "" })
 			}
 		}
 		return []string{v}
+	case []string:
+		return slices.DeleteFunc(slices.Clone(v), func(p string) bool { return p == "" })
 	case []any:
 		paths := make([]string, 0, len(v))
 		for _, item := range v {

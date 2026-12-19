@@ -88,6 +88,20 @@ func TestParseScopePaths_JSONEncodedArraySingle(t *testing.T) {
 	}
 }
 
+// A JSON array inside a string drops empty entries, as a real array does:
+// an empty one names no path, it is not the path "[]".
+func TestParseScopePaths_JSONEncodedArrayEmptyEntries(t *testing.T) {
+	for _, input := range []string{`[]`, `[""]`, ` [ "", "" ] `} {
+		if got := ParseScopePaths(input); len(got) != 0 {
+			t.Errorf("ParseScopePaths(%q) = %v, want no paths", input, got)
+		}
+	}
+	got := ParseScopePaths(`["src/a", "", "src/b"]`)
+	if len(got) != 2 || got[0] != "src/a" || got[1] != "src/b" {
+		t.Errorf("got %v, want [src/a src/b]", got)
+	}
+}
+
 func TestParseScopePaths_InvalidJSON(t *testing.T) {
 	// Strings starting with [ but not valid JSON should be treated as a single path.
 	got := ParseScopePaths("[not-json")

@@ -3,6 +3,11 @@
 All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, Semantic Versioning.
 
+## [Unreleased]
+
+### Fixed
+- **`start_lsp` accepts `scope` as an array of paths** ([#95](https://github.com/blackwell-systems/agent-lsp/pull/95)), as its description says; an array was refused before the tool ran. A single path string still works, empty entries are ignored, and an empty `scope` no longer restarts a running server. The input schema now lists `scope` as an array of strings. Contributed by [@oh-meh](https://github.com/oh-meh).
+
 ## [0.29.1] - 2026-12-18
 
 ### Fixed
