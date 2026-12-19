@@ -110,7 +110,7 @@ func StartedMessage(ready bool, waitedSeconds int) string {
 }
 
 // ParseScopePaths extracts scope paths from the args value.
-// Accepts a single string, a JSON-encoded array string, or []interface{} (JSON array).
+// Accepts a single string, a JSON-encoded array string, or a list of strings.
 func ParseScopePaths(raw any) []string {
 	switch v := raw.(type) {
 	case string:
@@ -128,6 +128,8 @@ func ParseScopePaths(raw any) []string {
 			}
 		}
 		return []string{v}
+	case []string:
+		return slices.DeleteFunc(slices.Clone(v), func(p string) bool { return p == "" })
 	case []any:
 		paths := make([]string, 0, len(v))
 		for _, item := range v {
