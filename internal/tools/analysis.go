@@ -319,13 +319,7 @@ func waitForDiagnostics(ctx context.Context, client *lsp.LSPClient, uris []strin
 // references that release. It can be forced off via
 // AGENT_LSP_PULL_DIAGNOSTICS=0 (0/false/no/off) for servers whose pull
 // implementation is still broken. (issue #43)
-var pullDiagnosticsEnabled = func() bool {
-	switch strings.ToLower(os.Getenv("AGENT_LSP_PULL_DIAGNOSTICS")) {
-	case "0", "false", "no", "off":
-		return false
-	}
-	return true
-}
+var pullDiagnosticsEnabled = lsp.PullDiagnosticsEnabled
 
 // shouldAttemptPull reports whether get_diagnostics should issue a
 // textDocument/diagnostic request for one document. Pull is attempted only

@@ -31,10 +31,9 @@ func getDiagnosticsForFile(ctx context.Context, client *lsp.LSPClient, filePath 
 //
 // verified is false when no textDocument/publishDiagnostics notification was
 // ever received for the document, which is indistinguishable from a server that
-// analyzed the file and found nothing. Note that this post-edit path never
-// pulls: a pull-only server (one that declares diagnosticProvider but never
-// pushes) therefore reports unverified here even though get_diagnostics could
-// verify it. A zero count from an unverified document proves nothing. Callers
+// analyzed the file and found nothing, and the server did not answer a request
+// for them either (one that declares diagnosticProvider but never pushes is
+// asked). A zero count from an unverified document proves nothing. Callers
 // must annotate the result rather than asserting the file is clean. A false
 // result is returned for a nil client. (issue #44)
 func getDiagnosticsForFileStatus(ctx context.Context, client *lsp.LSPClient, filePath string) (errors int, warnings int, verified bool) {
@@ -78,6 +77,12 @@ func getDiagnosticsForFileStatus(ctx context.Context, client *lsp.LSPClient, fil
 	// verifies the counts; any single publication did before, including a
 	// syntax pass published ahead of the type check.
 	settled, _ := lsp.WaitForDiagnosticsSettled(ctx, client, []string{fileURI}, nil, 5000)
+	if client.NeedsPull(fileURI) {
+		if diags, err := client.PullDiagnostics(ctx, fileURI); err == nil {
+			count(diags)
+			return errors, warnings, true
+		}
+	}
 	count(client.GetDiagnostics(fileURI))
 	return errors, warnings, settled && client.HasPublishedDiagnostics(fileURI)
 }

@@ -18,7 +18,7 @@ Every LSP 3.17 method and its MCP surface. "Protocol only" means the method is c
 | `textDocument/didClose` | §3.15.9 | `close_document` | ✓ |
 | `textDocument/didChange` | §3.15.8 | — | ✓ protocol only (sent internally by `open_document` for already-open files and by simulation edits) |
 | `textDocument/publishDiagnostics` | §3.17.1 | `get_diagnostics` | ✓ |
-| `textDocument/diagnostic` (pull) | — (new in 3.17) | `get_diagnostics` (fallback), simulation tools | ✓ pulled for gopls baselines and evaluations in `preview_edit`/`simulate_*`/`safe_apply_edit` (gopls is started with `pullDiagnostics`); `get_diagnostics` pulls a document only when its push channel is dead and the server declares `diagnosticProvider` (disable with `AGENT_LSP_PULL_DIAGNOSTICS=0`) |
+| `textDocument/diagnostic` (pull) | — (new in 3.17) | `get_diagnostics` (fallback), simulation tools | ✓ pulled for gopls baselines and evaluations in `preview_edit`/`simulate_*`/`safe_apply_edit` (gopls is started with `pullDiagnostics`); for other servers those tools and `get_diagnostics` pull a document only when its push channel is dead and the server declares `diagnosticProvider` (disable with `AGENT_LSP_PULL_DIAGNOSTICS=0`) |
 | `textDocument/hover` | §3.15.11 | `inspect_symbol` | ✓ |
 | `textDocument/completion` | §3.15.13 | `get_completions` | ✓ |
 | `textDocument/signatureHelp` | §3.15.14 | `get_signature_help` | ✓ |

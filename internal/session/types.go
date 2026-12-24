@@ -145,10 +145,14 @@ type SimulationSession struct {
 	// callers in another open file is not reported clean.
 	OtherBaselines map[string]DiagnosticsSnapshot
 	OtherMarks     map[string]lsp.DiagnosticsMark
-	Workspace      string
-	Language       string
-	DirtyErr       error
-	mu             sync.Mutex
+	// PullBaselines holds, for documents the server had published nothing for,
+	// the diagnostics it gave when asked before the first edit. They are the
+	// baseline when the evaluation has to ask as well (see NeedsPull).
+	PullBaselines map[string][]types.LSPDiagnostic
+	Workspace     string
+	Language      string
+	DirtyErr      error
+	mu            sync.Mutex
 }
 
 // MarkDirty sets the session to dirty state with the given error.

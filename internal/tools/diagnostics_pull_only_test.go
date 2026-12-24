@@ -11,12 +11,21 @@ import (
 	"time"
 
 	"github.com/blackwell-systems/agent-lsp/internal/lsp"
+	"github.com/blackwell-systems/agent-lsp/internal/session"
 )
 
 // pullOnlyClient fakes a server like typescript-go (issue #88): it declares
 // pull diagnostics, never publishes for the opened file, and answers
 // textDocument/diagnostic with a full report.
 func pullOnlyClient(t *testing.T, pullAnswers bool) (*lsp.LSPClient, string) {
+	t.Helper()
+	return pullOnlyClientFor(t, func(string) bool { return pullAnswers })
+}
+
+// pullOnlyClientFor is pullOnlyClient with a server that gives a full report
+// only for a text answers accepts. It reports an error where a quoted string
+// is assigned to the number.
+func pullOnlyClientFor(t *testing.T, answers func(text string) bool) (*lsp.LSPClient, string) {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -46,6 +55,7 @@ func pullOnlyClient(t *testing.T, pullAnswers bool) (*lsp.LSPClient, string) {
 			"params": map[string]any{"registrations": []map[string]any{{"id": "diag", "method": "textDocument/diagnostic"}}}}) {
 			return
 		}
+		text := ""
 		r := lsp.NewFrameReader(conn)
 		for {
 			raw, err := r.ReadMessage()
@@ -55,17 +65,33 @@ func pullOnlyClient(t *testing.T, pullAnswers bool) (*lsp.LSPClient, string) {
 			var msg struct {
 				ID     json.RawMessage `json:"id"`
 				Method string          `json:"method"`
+				Params struct {
+					TextDocument struct {
+						Text string `json:"text"`
+					} `json:"textDocument"`
+					ContentChanges []struct {
+						Text string `json:"text"`
+					} `json:"contentChanges"`
+				} `json:"params"`
 			}
 			if json.Unmarshal(raw, &msg) != nil {
 				return
+			}
+			switch msg.Method {
+			case "textDocument/didOpen":
+				text = msg.Params.TextDocument.Text
+			case "textDocument/didChange":
+				text = msg.Params.ContentChanges[0].Text
 			}
 			if len(msg.ID) == 0 || msg.Method == "" {
 				continue
 			}
 			result := any(nil)
 			if msg.Method == "textDocument/diagnostic" {
-				if !pullAnswers {
+				if !answers(text) {
 					result = map[string]any{"kind": "unchanged", "resultId": "x"}
+				} else if !strings.Contains(text, "= \"") {
+					result = map[string]any{"kind": "full", "items": []any{}}
 				} else {
 					result = map[string]any{"kind": "full", "items": []any{map[string]any{
 						"range":    map[string]any{"start": map[string]any{"line": 0, "character": 6}, "end": map[string]any{"line": 0, "character": 11}},
@@ -127,5 +153,44 @@ func TestGetDiagnostics_PullOnlyServerWithoutReportIsUnverified(t *testing.T) {
 	text := diagnosticsResultText(res)
 	if !strings.Contains(text, "does not confirm the file is clean") {
 		t.Fatalf("expected an unverified result, got: %s", text)
+	}
+}
+
+// The server's silence used to read as "no new errors", so safe_apply_edit
+// wrote an edit with a type error (issue #88).
+func TestSafeApplyEdit_PullOnlyServer(t *testing.T) {
+	const clean, broken = "const count: number = 1;\n", "const count: number = \"x\";\n"
+	for _, c := range []struct {
+		name          string
+		before, after string
+		answers       func(text string) bool
+		applied       bool
+	}{
+		{"edit adds an error", clean, broken, func(string) bool { return true }, false},
+		{"clean edit", clean, "const count: number = 2;\n", func(string) bool { return true }, true},
+		{"error was already there", broken, "const count: number = \"y\";\n", func(string) bool { return true }, true},
+		{"no answer for the edit", clean, broken, func(text string) bool { return text == clean }, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			client, path := pullOnlyClientFor(t, c.answers)
+			if err := os.WriteFile(path, []byte(c.before), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			mgr := session.NewSessionManager(&fakeResolver{client: client})
+			res, err := HandleSafeApplyEdit(ContextWithOutputFormat(context.Background(), "json"), client, mgr, map[string]any{
+				"file_path": path, "old_text": strings.TrimSpace(c.before), "new_text": strings.TrimSpace(c.after),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := c.before
+			if c.applied {
+				want = c.after
+			}
+			if got, _ := os.ReadFile(path); string(got) != want {
+				t.Errorf("file holds %q, want %q; result: %s", got, want, diagnosticsResultText(res))
+			}
+		})
 	}
 }

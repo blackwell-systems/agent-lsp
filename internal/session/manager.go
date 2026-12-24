@@ -187,6 +187,8 @@ func (m *SessionManager) ApplyEdit(ctx context.Context, sessionID, fileURI strin
 				pulled = pushBaseline(ctx, session, sessionID, fileURI)
 			}
 			diagnostics = pulled
+		} else {
+			pullBaseline(ctx, session, fileURI)
 		}
 
 		// A file that was open before the session started keeps that
@@ -333,7 +335,9 @@ func (m *SessionManager) Evaluate(ctx context.Context, sessionID, scope string, 
 	// hold the pre-edit diagnostics, which would read as net_delta 0 with high
 	// confidence and let safe_apply_edit write an unverified edit.
 	if len(uris) > 0 && pulled == nil {
-		settled, silent, err := lsp.WaitForDiagnosticsSettledDetail(ctx, session.Client, waitURIs, marks, timeoutMs)
+		var settled, silent bool
+		var err error
+		pulled, settled, silent, err = waitOrPull(ctx, session, waitURIs, marks, timeoutMs)
 		settledBySilence = settled && silent
 		if err != nil || !settled {
 			logging.Log(logging.LevelWarning, fmt.Sprintf("session.evaluate_timeout: %s", sessionID))
@@ -346,20 +350,26 @@ func (m *SessionManager) Evaluate(ctx context.Context, sessionID, scope string, 
 	// are left out of both sides.
 	onSave := session.Client.OnSaveDiagnosticSources()
 	for uri, baseline := range session.Baselines {
+		before := baseline.Diagnostics
 		current, ok := pulled[uri]
 		if !ok {
 			current = session.Client.GetDiagnostics(uri)
+		} else if asked, ok := session.PullBaselines[uri]; ok {
+			before = asked
 		}
-		introduced, resolved := DiffDiagnostics(withoutSources(baseline.Diagnostics, onSave), withoutSources(current, onSave))
+		introduced, resolved := DiffDiagnostics(withoutSources(before, onSave), withoutSources(current, onSave))
 		allIntroduced = append(allIntroduced, introduced...)
 		allResolved = append(allResolved, resolved...)
 	}
 	for _, uri := range others {
+		before := session.OtherBaselines[uri].Diagnostics
 		current, ok := pulled[uri]
 		if !ok {
 			current = session.Client.GetDiagnostics(uri)
+		} else if asked, ok := session.PullBaselines[uri]; ok {
+			before = asked
 		}
-		introduced, resolved := DiffDiagnostics(withoutSources(session.OtherBaselines[uri].Diagnostics, onSave), withoutSources(current, onSave))
+		introduced, resolved := DiffDiagnostics(withoutSources(before, onSave), withoutSources(current, onSave))
 		file := internaluri.URIToPath(uri)
 		for i := range introduced {
 			introduced[i].File = file
@@ -425,6 +435,76 @@ func pushBaseline(ctx context.Context, session *SimulationSession, sessionID, fi
 		logging.Log(logging.LevelWarning, fmt.Sprintf("session.baseline_timeout: %s file=%s", sessionID, fileURI))
 	}
 	return session.Client.GetDiagnostics(fileURI)
+}
+
+// pullBaseline records what the server answers for uri before the edit, when
+// it has to be asked. A failure is left to the evaluation, which asks again.
+func pullBaseline(ctx context.Context, session *SimulationSession, uri string) {
+	if !session.Client.NeedsPull(uri) {
+		return
+	}
+	diags, err := session.Client.PullDiagnostics(ctx, uri)
+	if err != nil {
+		logging.Log(logging.LevelWarning, fmt.Sprintf("session.baseline_pull_failed: %s file=%s: %v", session.ID, uri, err))
+		return
+	}
+	if session.PullBaselines == nil {
+		session.PullBaselines = make(map[string][]types.LSPDiagnostic)
+	}
+	session.PullBaselines[uri] = diags
+}
+
+// pullGraceMs is how long an evaluation waits for a server to publish
+// something for a document before asking it.
+const pullGraceMs = 3000
+
+// waitOrPull waits for published diagnostics that cover marks, and asks for
+// those of documents the server publishes nothing for. Reading that silence as
+// "no change" let safe_apply_edit write an edit with a type error under tsgo
+// (issue #88). pulled holds the answers. When a document needs asking and does
+// not answer, the evaluation has not settled.
+func waitOrPull(ctx context.Context, session *SimulationSession, uris []string, marks map[string]lsp.DiagnosticsMark, timeoutMs int) (pulled map[string][]types.LSPDiagnostic, settled, silent bool, err error) {
+	client := session.Client
+	needsPull := func() (ask, rest []string) {
+		for _, uri := range uris {
+			if client.NeedsPull(uri) {
+				ask = append(ask, uri)
+			} else {
+				rest = append(rest, uri)
+			}
+		}
+		return ask, rest
+	}
+	start := time.Now()
+	firstWait := timeoutMs
+	if ask, _ := needsPull(); len(ask) > 0 {
+		firstWait = min(timeoutMs, pullGraceMs)
+	}
+	settled, silent, err = lsp.WaitForDiagnosticsSettledDetail(ctx, client, uris, marks, firstWait)
+	ask, rest := needsPull()
+	if err != nil || len(ask) == 0 {
+		if remaining := timeoutMs - int(time.Since(start).Milliseconds()); err == nil && !settled && remaining > 0 {
+			settled, silent, err = lsp.WaitForDiagnosticsSettledDetail(ctx, client, uris, marks, remaining)
+		}
+		return nil, settled, silent, err
+	}
+	pulled = make(map[string][]types.LSPDiagnostic, len(ask))
+	for _, uri := range ask {
+		// Bounded by the pull request's own timeout, not by what the wait
+		// above left over.
+		diags, pullErr := client.PullDiagnostics(ctx, uri)
+		if pullErr != nil {
+			logging.Log(logging.LevelWarning, fmt.Sprintf("session.evaluate_pull_failed: %s file=%s: %v", session.ID, uri, pullErr))
+			return nil, false, false, nil
+		}
+		pulled[uri] = diags
+	}
+	if len(rest) == 0 {
+		return pulled, true, false, nil
+	}
+	remaining := max(timeoutMs-int(time.Since(start).Milliseconds()), 500)
+	settled, silent, err = lsp.WaitForDiagnosticsSettledDetail(ctx, client, rest, marks, remaining)
+	return pulled, settled, silent, err
 }
 
 // pullAll pulls diagnostics for every uri within timeoutMs. It returns nil if
@@ -693,6 +773,10 @@ func snapshotOtherOpenDocuments(ctx context.Context, session *SimulationSession,
 			}
 		} else {
 			diags = session.Client.GetDiagnostics(uri)
+			if pulls < 50 && pctx.Err() == nil && session.Client.NeedsPull(uri) {
+				pulls++
+				pullBaseline(pctx, session, uri)
+			}
 		}
 		session.OtherBaselines[uri] = DiagnosticsSnapshot{URI: uri, Diagnostics: diags, Confidence: ConfidenceHigh}
 		session.OtherMarks[uri] = session.Client.MarkDiagnostics(uri)

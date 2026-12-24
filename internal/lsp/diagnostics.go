@@ -2,6 +2,8 @@ package lsp
 
 import (
 	"context"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/blackwell-systems/agent-lsp/internal/types"
@@ -192,4 +194,25 @@ func WaitForDiagnosticsSettledDetail(ctx context.Context, client *LSPClient, uri
 			return settled, settled && !allCovered, nil
 		}
 	}
+}
+
+// PullDiagnosticsEnabled reports whether agent-lsp may ask a server for
+// diagnostics (textDocument/diagnostic) when it does not send them. It is on
+// unless AGENT_LSP_PULL_DIAGNOSTICS is 0, false, no or off.
+func PullDiagnosticsEnabled() bool {
+	switch strings.ToLower(os.Getenv("AGENT_LSP_PULL_DIAGNOSTICS")) {
+	case "0", "false", "no", "off":
+		return false
+	}
+	return true
+}
+
+// NeedsPull reports whether uri's diagnostics must be asked for: the server
+// answers pull requests and has never published anything for the document.
+// tsgo publishes only for tsconfig.json, so for a source file its silence says
+// nothing about errors (issue #88). A server whose type errors come from a
+// check of the saved files is left out: its pull does not include them.
+func (c *LSPClient) NeedsPull(uri string) bool {
+	return c.SupportsPullDiagnostics() && PullDiagnosticsEnabled() &&
+		len(c.OnSaveDiagnosticSources()) == 0 && !c.HasPublishedDiagnostics(uri)
 }

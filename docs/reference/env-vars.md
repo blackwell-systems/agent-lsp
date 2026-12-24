@@ -8,7 +8,7 @@ All environment variables are optional. agent-lsp works with no configuration.
 |----------|---------|-------------|
 | `AGENT_LSP_OUTPUT_FORMAT` | `gcf` | Output encoding for tool responses. [GCF tabular encoding](../guide/gcf-integration.md) saves 30-51% tokens. Set to `json` to revert. |
 | `AGENT_LSP_BROKER_TIMEOUT_MS` | `30000` | Timeout in milliseconds for the daemon broker to start. Increase on slow machines or when language servers take long to initialize. |
-| `AGENT_LSP_PULL_DIAGNOSTICS` | on | Controls the `get_diagnostics` pull fallback: when a server declares `diagnosticProvider` and has not pushed diagnostics for a document, agent-lsp issues `textDocument/diagnostic`. Set to `0`, `false`, `no`, or `off` to disable, for servers whose pull implementation is broken. |
+| `AGENT_LSP_PULL_DIAGNOSTICS` | on | Controls the pull fallback of `get_diagnostics`, the edit tools and the speculative tools (`preview_edit`, `simulate_*`, `safe_apply_edit`): when a server declares `diagnosticProvider` and has not pushed diagnostics for a document, agent-lsp issues `textDocument/diagnostic`. Set to `0`, `false`, `no`, or `off` to disable, for servers whose pull implementation is broken. |
 | `AGENT_LSP_TOKEN` | (none) | Bearer token for HTTP mode authentication. Required when running with `--http`, unless you pass `--no-auth` with a loopback `--listen-addr` (such as `127.0.0.1`); `--no-auth` on a non-loopback address is rejected. Never pass the token on the command line; use this env var instead. |
 
 ## Auto-watcher

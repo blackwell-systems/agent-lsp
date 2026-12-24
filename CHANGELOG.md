@@ -3,6 +3,11 @@
 All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, Semantic Versioning.
 
+## [Unreleased]
+
+### Fixed
+- **`preview_edit`, `simulate_chain` and `safe_apply_edit` check edits with servers that report errors only when asked**, such as tsgo ([#88](https://github.com/blackwell-systems/agent-lsp/issues/88)). tsgo sends nothing for source files, and that was read as "no new errors", so `safe_apply_edit` applied an edit with a type error. agent-lsp now asks the server before and after the edit; when it does not answer, the edit is reported as unverified and not applied. The edit tools' `errors_after` counts ask as well. Reported by [@Jictyvoo](https://github.com/Jictyvoo).
+
 ## [0.30.0] - 2026-12-18
 
 ### Added
