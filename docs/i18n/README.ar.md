@@ -17,6 +17,8 @@
   <a href="https://github.com/blackwell-systems"><img src="https://raw.githubusercontent.com/blackwell-systems/blackwell-docs-theme/main/badge-trademark.svg" alt="Blackwell Systems"></a>
 </p>
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-blackwell-systems-agent-lsp-8d30424b/badge.svg)](https://www.tensorblock.co/mcp/servers/github-blackwell-systems-agent-lsp-8d30424b)
+
 **بنية تحتية لذكاء الشيفرة موجَّهة لوكلاء الذكاء الاصطناعي.** 66 أداة، و36 لغة مُتحقَّقًا منها عبر CI، و24 سير عمل للوكلاء. ملف Go تنفيذي واحد.
 
 ```bash

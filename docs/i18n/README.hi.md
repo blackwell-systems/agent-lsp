@@ -17,6 +17,8 @@
   <a href="https://github.com/blackwell-systems"><img src="https://raw.githubusercontent.com/blackwell-systems/blackwell-docs-theme/main/badge-trademark.svg" alt="Blackwell Systems"></a>
 </p>
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-blackwell-systems-agent-lsp-8d30424b/badge.svg)](https://www.tensorblock.co/mcp/servers/github-blackwell-systems-agent-lsp-8d30424b)
+
 **AI एजेंट्स के लिए कोड इंटेलिजेंस इंफ्रास्ट्रक्चर।** 66 टूल, 36 CI-सत्यापित भाषाएँ, 24 एजेंट वर्कफ़्लो। एकल Go बाइनरी।
 
 ```bash

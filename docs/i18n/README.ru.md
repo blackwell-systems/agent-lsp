@@ -17,6 +17,8 @@
   <a href="https://github.com/blackwell-systems"><img src="https://raw.githubusercontent.com/blackwell-systems/blackwell-docs-theme/main/badge-trademark.svg" alt="Blackwell Systems"></a>
 </p>
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-blackwell-systems-agent-lsp-8d30424b/badge.svg)](https://www.tensorblock.co/mcp/servers/github-blackwell-systems-agent-lsp-8d30424b)
+
 **Инфраструктура интеллектуального анализа кода для AI-агентов.** 66 инструментов, 36 языка, проверенных в CI, 24 рабочих процесса для агентов. Единый бинарный файл Go.
 
 ```bash

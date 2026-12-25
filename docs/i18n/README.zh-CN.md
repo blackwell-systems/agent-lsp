@@ -17,6 +17,8 @@
   <a href="https://github.com/blackwell-systems"><img src="https://raw.githubusercontent.com/blackwell-systems/blackwell-docs-theme/main/badge-trademark.svg" alt="Blackwell Systems"></a>
 </p>
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-blackwell-systems-agent-lsp-8d30424b/badge.svg)](https://www.tensorblock.co/mcp/servers/github-blackwell-systems-agent-lsp-8d30424b)
+
 **面向 AI 智能体的代码智能基础设施。** 66 个工具，36 种经 CI 验证的语言，24 个智能体工作流。单个 Go 二进制文件。
 
 ```bash
