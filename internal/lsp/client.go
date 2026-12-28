@@ -36,6 +36,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -1984,6 +1985,19 @@ func (c *LSPClient) killProcess() {
 // SetScopeConfig stores a scope configuration for cleanup on shutdown.
 func (c *LSPClient) SetScopeConfig(sc *ScopeConfig) {
 	c.scopeConfig = sc
+}
+
+// ClearScopeConfig undoes this client's scope if scoping rootDir for languageID
+// would write the same file. Call it before GenerateScopeConfig: cleaning up
+// the old scope afterwards would restore the backup over the new config.
+func (c *LSPClient) ClearScopeConfig(rootDir, languageID string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.scopeConfig == nil || !slices.Contains(c.scopeConfig.GeneratedFiles, scopeConfigPath(rootDir, languageID)) {
+		return
+	}
+	RemoveScopeConfig(c.scopeConfig)
+	c.scopeConfig = nil
 }
 
 // AutoScope reports whether auto-scoping is enabled for this client.

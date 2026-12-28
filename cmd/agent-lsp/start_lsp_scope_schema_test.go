@@ -14,12 +14,18 @@ import (
 // toolSession connects an MCP client to a server with every tool registered.
 func toolSession(t *testing.T) *mcp.ClientSession {
 	t.Helper()
+	return toolSessionWith(t, &stubResolver{})
+}
+
+// toolSessionWith is toolSession with the given resolver.
+func toolSessionWith(t *testing.T, resolver lsp.ClientResolver) *mcp.ClientSession {
+	t.Helper()
 	ctx := context.Background()
 	server := mcp.NewServer(&mcp.Implementation{Name: "agent-lsp-test", Version: "0.0.0"}, nil)
 	registerAllTools(toolDeps{
 		server:                    server,
 		cs:                        &clientState{},
-		resolver:                  &stubResolver{},
+		resolver:                  resolver,
 		clientForFileWithAutoInit: func(string) *lsp.LSPClient { return nil },
 	})
 	ct, st := mcp.NewInMemoryTransports()

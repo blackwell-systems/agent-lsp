@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 
 	"github.com/blackwell-systems/agent-lsp/internal/logging"
@@ -28,6 +29,7 @@ import (
 type ScopeConfig struct {
 	GeneratedFiles []string          // absolute paths of files we created
 	BackedUpFiles  map[string]string // original path -> backup path (if we overwrote)
+	content        []byte            // what we wrote to GeneratedFiles
 }
 
 // GenerateScopeConfig creates a language-server-specific configuration file
@@ -55,12 +57,18 @@ func GenerateScopeConfig(rootDir string, languageID string, scopePaths []string)
 }
 
 // RemoveScopeConfig removes any generated config files and restores backups.
+// A backup is not restored over a file that is no longer the generated one:
+// the user has replaced it since, so both are left for them to choose from.
 func RemoveScopeConfig(sc *ScopeConfig) {
 	if sc == nil {
 		return
 	}
 	for _, path := range sc.GeneratedFiles {
 		if backup, ok := sc.BackedUpFiles[path]; ok {
+			if _, err := os.Stat(path); err == nil && !isGeneratedConfig(path, sc.content) {
+				logging.Log(logging.LevelWarning, fmt.Sprintf("scope: %s was changed while scoped; the original is kept as %s", path, backup))
+				continue
+			}
 			// Restore the original file.
 			if err := os.Rename(backup, path); err != nil {
 				logging.Log(logging.LevelDebug, fmt.Sprintf("scope: failed to restore backup %s: %v", backup, err))
@@ -75,23 +83,8 @@ func RemoveScopeConfig(sc *ScopeConfig) {
 }
 
 // generatePyrightScope creates a pyrightconfig.json that limits pyright's analysis
-// to the specified paths. If a pyrightconfig.json already exists, it is backed up.
+// to the specified paths.
 func generatePyrightScope(rootDir string, scopePaths []string) (*ScopeConfig, error) {
-	configPath := filepath.Join(rootDir, "pyrightconfig.json")
-	sc := &ScopeConfig{
-		GeneratedFiles: []string{configPath},
-		BackedUpFiles:  make(map[string]string),
-	}
-
-	// Back up existing config if present.
-	if _, err := os.Stat(configPath); err == nil {
-		backupPath := configPath + ".agent-lsp-backup"
-		if err := os.Rename(configPath, backupPath); err != nil {
-			return nil, fmt.Errorf("scope: failed to backup existing pyrightconfig.json: %w", err)
-		}
-		sc.BackedUpFiles[configPath] = backupPath
-	}
-
 	// Normalize scope paths: ensure they use forward slashes and are relative.
 	includes := make([]string, 0, len(scopePaths))
 	for _, p := range scopePaths {
@@ -109,37 +102,12 @@ func generatePyrightScope(rootDir string, scopePaths []string) (*ScopeConfig, er
 		"typeCheckingMode":          "basic",
 	}
 
-	data, err := json.MarshalIndent(config, "", "  ")
-	if err != nil {
-		return nil, fmt.Errorf("scope: failed to marshal pyrightconfig: %w", err)
-	}
-
-	if err := os.WriteFile(configPath, data, 0644); err != nil {
-		return nil, fmt.Errorf("scope: failed to write pyrightconfig.json: %w", err)
-	}
-
-	logging.Log(logging.LevelDebug, fmt.Sprintf("scope: generated pyrightconfig.json scoped to %v", includes))
-	return sc, nil
+	return writeScopeConfig(scopeConfigPath(rootDir, "python"), config)
 }
 
 // generateTSScope creates a tsconfig.json that limits TypeScript's analysis
-// to the specified paths. If a tsconfig.json already exists, it is backed up.
+// to the specified paths.
 func generateTSScope(rootDir string, scopePaths []string) (*ScopeConfig, error) {
-	configPath := filepath.Join(rootDir, "tsconfig.json")
-	sc := &ScopeConfig{
-		GeneratedFiles: []string{configPath},
-		BackedUpFiles:  make(map[string]string),
-	}
-
-	// Back up existing config if present.
-	if _, err := os.Stat(configPath); err == nil {
-		backupPath := configPath + ".agent-lsp-backup"
-		if err := os.Rename(configPath, backupPath); err != nil {
-			return nil, fmt.Errorf("scope: failed to backup existing tsconfig.json: %w", err)
-		}
-		sc.BackedUpFiles[configPath] = backupPath
-	}
-
 	// Normalize scope paths with glob patterns for TypeScript.
 	includes := make([]string, 0, len(scopePaths))
 	for _, p := range scopePaths {
@@ -164,15 +132,88 @@ func generateTSScope(rootDir string, scopePaths []string) (*ScopeConfig, error) 
 		"exclude": []string{"node_modules"},
 	}
 
+	return writeScopeConfig(scopeConfigPath(rootDir, "typescript"), config)
+}
+
+// scopeConfigPath returns the file GenerateScopeConfig writes for languageID
+// under rootDir, or "" for a language that needs none.
+func scopeConfigPath(rootDir, languageID string) string {
+	switch languageID {
+	case "python":
+		return filepath.Join(rootDir, "pyrightconfig.json")
+	case "typescript", "typescriptreact", "javascript", "javascriptreact":
+		return filepath.Join(rootDir, "tsconfig.json")
+	default:
+		return ""
+	}
+}
+
+// writeScopeConfig writes config to configPath, first moving the user's own
+// file, if there is one, to a backup that RemoveScopeConfig restores.
+//
+// A backup that already exists is never overwritten. An earlier scope that was
+// not cleaned up (its daemon is still running, or agent-lsp was killed) left
+// it, and it holds the only copy of the user's file.
+func writeScopeConfig(configPath string, config map[string]any) (*ScopeConfig, error) {
+	name := filepath.Base(configPath)
 	data, err := json.MarshalIndent(config, "", "  ")
 	if err != nil {
-		return nil, fmt.Errorf("scope: failed to marshal tsconfig: %w", err)
+		return nil, fmt.Errorf("scope: failed to marshal %s: %w", name, err)
+	}
+
+	backupPath := configPath + ".agent-lsp-backup"
+	_, err = os.Stat(backupPath)
+	hasBackup := err == nil
+	if err != nil && !os.IsNotExist(err) {
+		return nil, fmt.Errorf("scope: failed to check for a backup of %s: %w", name, err)
+	}
+
+	if _, err := os.Stat(configPath); err == nil {
+		if !hasBackup {
+			if err := os.Rename(configPath, backupPath); err != nil {
+				return nil, fmt.Errorf("scope: failed to backup existing %s: %w", name, err)
+			}
+			hasBackup = true
+		} else if !isGeneratedConfig(configPath, data) {
+			return nil, fmt.Errorf("scope: both %s and its backup %s exist, and %s was not generated by agent-lsp; keep the one you want as %s and remove the other", configPath, filepath.Base(backupPath), name, name)
+		}
+	}
+
+	sc := &ScopeConfig{
+		GeneratedFiles: []string{configPath},
+		BackedUpFiles:  make(map[string]string),
+		content:        data,
+	}
+	if hasBackup {
+		sc.BackedUpFiles[configPath] = backupPath
 	}
 
 	if err := os.WriteFile(configPath, data, 0644); err != nil {
-		return nil, fmt.Errorf("scope: failed to write tsconfig.json: %w", err)
+		// The file may be half written; put the user's back.
+		if hasBackup {
+			_ = os.Rename(backupPath, configPath)
+		} else {
+			_ = os.Remove(configPath)
+		}
+		return nil, fmt.Errorf("scope: failed to write %s: %w", name, err)
 	}
 
-	logging.Log(logging.LevelDebug, fmt.Sprintf("scope: generated tsconfig.json scoped to %v", includes))
+	logging.Log(logging.LevelDebug, fmt.Sprintf("scope: generated %s scoped to %v", name, config["include"]))
 	return sc, nil
+}
+
+// isGeneratedConfig reports whether the file at path is a scope config, that
+// is, whether it differs from generated in its include paths at most.
+func isGeneratedConfig(path string, generated []byte) bool {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	var got, want map[string]any
+	if json.Unmarshal(data, &got) != nil || json.Unmarshal(generated, &want) != nil {
+		return false
+	}
+	delete(got, "include")
+	delete(want, "include")
+	return reflect.DeepEqual(got, want)
 }

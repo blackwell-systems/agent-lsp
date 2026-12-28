@@ -204,17 +204,16 @@ func registerWorkspaceTools(d toolDeps) {
 			if args.LanguageID != "" {
 				// Apply workspace scoping before starting the language server.
 				scopePaths := tools.ParseScopePaths(args.Scope)
+				var scopeConfig *lsp.ScopeConfig
 				if len(scopePaths) > 0 {
+					for _, c := range sm.AllClients() {
+						c.ClearScopeConfig(args.RootDir, args.LanguageID)
+					}
 					sc, err := lsp.GenerateScopeConfig(args.RootDir, args.LanguageID, scopePaths)
 					if err != nil {
 						return makeCallToolResult(types.ErrorResult(fmt.Sprintf("failed to generate scope config: %s", err))), nil, nil
 					}
-					// Cleanup deferred to client.Shutdown via SetScopeConfig below.
-					defer func() {
-						if c := d.cs.get(); c != nil && sc != nil {
-							c.SetScopeConfig(sc)
-						}
-					}()
+					scopeConfig = sc
 				}
 				// A running server at this root is kept, unless scope asks for
 				// a config it has not read yet.
@@ -224,7 +223,12 @@ func registerWorkspaceTools(d toolDeps) {
 				}
 				client, err := start(ctx, args.RootDir, args.LanguageID)
 				if err != nil {
+					lsp.RemoveScopeConfig(scopeConfig)
 					return makeCallToolResult(types.ErrorResult(err.Error())), nil, nil
+				}
+				if scopeConfig != nil {
+					// client.Shutdown cleans it up.
+					client.SetScopeConfig(scopeConfig)
 				}
 				d.cs.set(client)
 				d.wireNotifications(client)
