@@ -20,7 +20,7 @@ func scopeFixture(t *testing.T, languageID string) (root, configPath, userConfig
 			writeFile(t, filepath.Join(root, pkg, name), "")
 		}
 	}
-	configPath = scopeConfigPath(root, languageID)
+	configPath = filepath.Join(root, map[string]string{"python": "pyrightconfig.json", "typescript": "tsconfig.json"}[languageID])
 	userConfig = `{"include": ["a", "b"], "custom": true}`
 	writeFile(t, configPath, userConfig)
 	return root, configPath, userConfig
@@ -87,22 +87,98 @@ func TestGenerateScopeConfig_RefusesSecondUserConfig(t *testing.T) {
 	}
 }
 
-// TestRemoveScopeConfig_KeepsReplacedConfig cleans up after the user replaced
-// the generated config: the backup must not be restored over their new file.
+// TestRemoveScopeConfig_KeepsReplacedConfig cleans up after something else took
+// the generated config's place, with and without a backup of an earlier one.
 func TestRemoveScopeConfig_KeepsReplacedConfig(t *testing.T) {
-	root, configPath, userConfig := scopeFixture(t, "python")
-	sc, err := GenerateScopeConfig(root, "python", []string{"a"})
+	for _, hadConfig := range []bool{true, false} {
+		root, configPath, userConfig := scopeFixture(t, "python")
+		if !hadConfig {
+			if err := os.Remove(configPath); err != nil {
+				t.Fatal(err)
+			}
+		}
+		sc, err := GenerateScopeConfig(root, "python", []string{"a"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		otherScope := strings.Replace(readFile(t, configPath), `"a"`, `"b"`, 1)
+		for name, replaced := range map[string]string{"the user's": `{"include": ["b"]}`, "another session's scope": otherScope} {
+			writeFile(t, configPath, replaced)
+			RemoveScopeConfig(sc)
+			if got := readFile(t, configPath); got != replaced {
+				t.Errorf("had config %v: config = %s, want %s %s", hadConfig, got, name, replaced)
+			}
+		}
+		if hadConfig {
+			if got := readFile(t, configPath+".agent-lsp-backup"); got != userConfig {
+				t.Errorf("backup = %s, want the user's original", got)
+			}
+		}
+	}
+}
+
+// TestGenerateScopeConfig_Symlink covers a config that is a symlink: a dangling
+// one is backed up and restored, and the file one points to is never written.
+func TestGenerateScopeConfig_Symlink(t *testing.T) {
+	link := func(t *testing.T, target, path string) {
+		t.Helper()
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, path); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+	}
+	t.Run("dangling", func(t *testing.T) {
+		root, configPath, _ := scopeFixture(t, "python")
+		target := filepath.Join(root, "missing", "shared.json")
+		link(t, target, configPath)
+		sc, err := GenerateScopeConfig(root, "python", []string{"a"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		RemoveScopeConfig(sc)
+		if got, err := os.Readlink(configPath); err != nil || got != target {
+			t.Errorf("symlink = %q, %v; want it back, pointing to %s", got, err, target)
+		}
+	})
+	t.Run("to a file outside the root", func(t *testing.T) {
+		root, configPath, _ := scopeFixture(t, "python")
+		if _, err := GenerateScopeConfig(root, "python", []string{"a"}); err != nil {
+			t.Fatal(err)
+		}
+		outside := filepath.Join(t.TempDir(), "shared.json")
+		content := readFile(t, configPath)
+		writeFile(t, outside, content)
+		link(t, outside, configPath)
+		if _, err := GenerateScopeConfig(root, "python", []string{"b"}); err == nil {
+			t.Error("expected an error with a backup and a symlink in place")
+		}
+		if got := readFile(t, outside); got != content {
+			t.Errorf("the file outside the root was overwritten: %s", got)
+		}
+	})
+}
+
+// TestStartScoped_UnconfiguredLanguageKeepsScope asks for a language no server
+// handles. TypeScript and JavaScript share tsconfig.json, and the running
+// TypeScript server's scope was undone before the request was refused.
+func TestStartScoped_UnconfiguredLanguageKeepsScope(t *testing.T) {
+	root, configPath, _ := scopeFixture(t, "typescript")
+	sc, err := GenerateScopeConfig(root, "typescript", []string{"a"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	const newer = `{"include": ["b"]}`
-	writeFile(t, configPath, newer)
-	RemoveScopeConfig(sc)
-	if got := readFile(t, configPath); got != newer {
-		t.Errorf("config = %s, want the user's newer %s", got, newer)
+	scoped := readFile(t, configPath)
+	client := NewLSPClient("unused", nil)
+	client.rootDir = root
+	client.SetScopeConfig(sc)
+	m := &ServerManager{entries: []*managedEntry{{client: client, languageID: "typescript", command: []string{"unused"}}}}
+	if _, err := m.StartScoped(t.Context(), root, "javascript", []string{"b"}); err == nil {
+		t.Fatal("expected an error for a language with no server")
 	}
-	if got := readFile(t, configPath+".agent-lsp-backup"); got != userConfig {
-		t.Errorf("backup = %s, want the user's original", got)
+	if got := readFile(t, configPath); got != scoped {
+		t.Errorf("config = %s, want the running server's scope", got)
 	}
 }
 
@@ -117,7 +193,7 @@ func TestUpdateAutoScope_OtherLanguageRestoresFirst(t *testing.T) {
 	c.rootDir = root
 	UpdateAutoScope(c, filepath.Join(root, "a", "m.py"), "python")
 	UpdateAutoScope(c, filepath.Join(root, "b", "m.ts"), "typescript")
-	if _, err := os.Stat(scopeConfigPath(root, "typescript")); err != nil {
+	if _, err := os.Stat(filepath.Join(root, "tsconfig.json")); err != nil {
 		t.Fatalf("no typescript scope was generated; this test covers nothing: %v", err)
 	}
 	if got := readFile(t, configPath); got != userConfig {

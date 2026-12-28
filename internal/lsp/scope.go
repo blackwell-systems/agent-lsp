@@ -15,6 +15,7 @@
 package lsp
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -57,18 +58,19 @@ func GenerateScopeConfig(rootDir string, languageID string, scopePaths []string)
 }
 
 // RemoveScopeConfig removes any generated config files and restores backups.
-// A backup is not restored over a file that is no longer the generated one:
-// the user has replaced it since, so both are left for them to choose from.
+// A file that is no longer the one sc wrote is left alone, with its backup: the
+// user, or another session's scope, has replaced it since.
 func RemoveScopeConfig(sc *ScopeConfig) {
 	if sc == nil {
 		return
 	}
 	for _, path := range sc.GeneratedFiles {
+		data, err := readRegularFile(path)
+		if !os.IsNotExist(err) && (err != nil || !bytes.Equal(data, sc.content)) {
+			logging.Log(logging.LevelWarning, fmt.Sprintf("scope: %s was changed since it was generated; leaving it in place", path))
+			continue
+		}
 		if backup, ok := sc.BackedUpFiles[path]; ok {
-			if _, err := os.Stat(path); err == nil && !isGeneratedConfig(path, sc.content) {
-				logging.Log(logging.LevelWarning, fmt.Sprintf("scope: %s was changed while scoped; the original is kept as %s", path, backup))
-				continue
-			}
 			// Restore the original file.
 			if err := os.Rename(backup, path); err != nil {
 				logging.Log(logging.LevelDebug, fmt.Sprintf("scope: failed to restore backup %s: %v", backup, err))
@@ -102,7 +104,7 @@ func generatePyrightScope(rootDir string, scopePaths []string) (*ScopeConfig, er
 		"typeCheckingMode":          "basic",
 	}
 
-	return writeScopeConfig(scopeConfigPath(rootDir, "python"), config)
+	return writeScopeConfig(filepath.Join(rootDir, "pyrightconfig.json"), config)
 }
 
 // generateTSScope creates a tsconfig.json that limits TypeScript's analysis
@@ -132,20 +134,7 @@ func generateTSScope(rootDir string, scopePaths []string) (*ScopeConfig, error) 
 		"exclude": []string{"node_modules"},
 	}
 
-	return writeScopeConfig(scopeConfigPath(rootDir, "typescript"), config)
-}
-
-// scopeConfigPath returns the file GenerateScopeConfig writes for languageID
-// under rootDir, or "" for a language that needs none.
-func scopeConfigPath(rootDir, languageID string) string {
-	switch languageID {
-	case "python":
-		return filepath.Join(rootDir, "pyrightconfig.json")
-	case "typescript", "typescriptreact", "javascript", "javascriptreact":
-		return filepath.Join(rootDir, "tsconfig.json")
-	default:
-		return ""
-	}
+	return writeScopeConfig(filepath.Join(rootDir, "tsconfig.json"), config)
 }
 
 // writeScopeConfig writes config to configPath, first moving the user's own
@@ -162,13 +151,14 @@ func writeScopeConfig(configPath string, config map[string]any) (*ScopeConfig, e
 	}
 
 	backupPath := configPath + ".agent-lsp-backup"
-	_, err = os.Stat(backupPath)
+	_, err = os.Lstat(backupPath)
 	hasBackup := err == nil
 	if err != nil && !os.IsNotExist(err) {
 		return nil, fmt.Errorf("scope: failed to check for a backup of %s: %w", name, err)
 	}
 
-	if _, err := os.Stat(configPath); err == nil {
+	// Lstat: a dangling symlink is the user's too, and is backed up as it is.
+	if _, err := os.Lstat(configPath); err == nil {
 		if !hasBackup {
 			if err := os.Rename(configPath, backupPath); err != nil {
 				return nil, fmt.Errorf("scope: failed to backup existing %s: %w", name, err)
@@ -205,7 +195,7 @@ func writeScopeConfig(configPath string, config map[string]any) (*ScopeConfig, e
 // isGeneratedConfig reports whether the file at path is a scope config, that
 // is, whether it differs from generated in its include paths at most.
 func isGeneratedConfig(path string, generated []byte) bool {
-	data, err := os.ReadFile(path)
+	data, err := readRegularFile(path)
 	if err != nil {
 		return false
 	}
@@ -216,4 +206,18 @@ func isGeneratedConfig(path string, generated []byte) bool {
 	delete(got, "include")
 	delete(want, "include")
 	return reflect.DeepEqual(got, want)
+}
+
+// readRegularFile is os.ReadFile for a regular file only. agent-lsp writes
+// nothing else, reading a pipe or device could block, and following a symlink
+// could lead to overwriting a file outside the workspace.
+func readRegularFile(path string) ([]byte, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", path)
+	}
+	return os.ReadFile(path)
 }

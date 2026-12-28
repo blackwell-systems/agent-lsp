@@ -202,33 +202,9 @@ func registerWorkspaceTools(d toolDeps) {
 
 		if sm, ok := d.resolver.(*lsp.ServerManager); ok {
 			if args.LanguageID != "" {
-				// Apply workspace scoping before starting the language server.
-				scopePaths := tools.ParseScopePaths(args.Scope)
-				var scopeConfig *lsp.ScopeConfig
-				if len(scopePaths) > 0 {
-					for _, c := range sm.AllClients() {
-						c.ClearScopeConfig(args.RootDir, args.LanguageID)
-					}
-					sc, err := lsp.GenerateScopeConfig(args.RootDir, args.LanguageID, scopePaths)
-					if err != nil {
-						return makeCallToolResult(types.ErrorResult(fmt.Sprintf("failed to generate scope config: %s", err))), nil, nil
-					}
-					scopeConfig = sc
-				}
-				// A running server at this root is kept, unless scope asks for
-				// a config it has not read yet.
-				start := sm.StartForLanguage
-				if len(scopePaths) > 0 {
-					start = sm.RestartForLanguage
-				}
-				client, err := start(ctx, args.RootDir, args.LanguageID)
+				client, err := sm.StartScoped(ctx, args.RootDir, args.LanguageID, tools.ParseScopePaths(args.Scope))
 				if err != nil {
-					lsp.RemoveScopeConfig(scopeConfig)
 					return makeCallToolResult(types.ErrorResult(err.Error())), nil, nil
-				}
-				if scopeConfig != nil {
-					// client.Shutdown cleans it up.
-					client.SetScopeConfig(scopeConfig)
 				}
 				d.cs.set(client)
 				d.wireNotifications(client)

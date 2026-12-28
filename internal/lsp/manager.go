@@ -312,22 +312,19 @@ func (m *ServerManager) AllClients() []*LSPClient {
 
 // StartForLanguage starts the server whose languageID or extension set
 // matches languageID at rootDir and returns the client. A server already
-// running at rootDir is kept, as in StartAll; use RestartForLanguage to
+// running at rootDir is kept, as in StartAll; use StartScoped to
 // replace it anyway. Returns an error if no server is configured for that
 // language. In single-server mode (no command set) the one pre-created client
 // is used regardless of languageID: there is nothing else to choose from.
 func (m *ServerManager) StartForLanguage(ctx context.Context, rootDir, languageID string) (*LSPClient, error) {
-	return m.startForLanguage(ctx, rootDir, languageID, false)
+	return m.StartScoped(ctx, rootDir, languageID, nil)
 }
 
-// RestartForLanguage is StartForLanguage, except that a server already
-// running at rootDir is replaced too (start_lsp with scope, whose generated
-// config the running server has not read).
-func (m *ServerManager) RestartForLanguage(ctx context.Context, rootDir, languageID string) (*LSPClient, error) {
-	return m.startForLanguage(ctx, rootDir, languageID, true)
-}
-
-func (m *ServerManager) startForLanguage(ctx context.Context, rootDir, languageID string, force bool) (*LSPClient, error) {
+// StartScoped is StartForLanguage with indexing limited to scopePaths (see
+// GenerateScopeConfig). A server already running at rootDir is replaced too:
+// it has not read the generated config. The user's config is put back when the
+// server does not start. Without scopePaths it is StartForLanguage.
+func (m *ServerManager) StartScoped(ctx context.Context, rootDir, languageID string, scopePaths []string) (*LSPClient, error) {
 	if err := checkRootDir(rootDir); err != nil {
 		return nil, err
 	}
@@ -337,56 +334,86 @@ func (m *ServerManager) startForLanguage(ctx context.Context, rootDir, languageI
 	langLower := strings.ToLower(languageID)
 
 	for _, e := range m.entries {
-		// Single-server mode: command is nil; use the pre-created client.
-		if len(e.command) == 0 {
-			if force && e.client != nil && e.client.IsInitialized() {
-				if _, err := e.client.Restart(ctx, rootDir); err != nil {
-					return nil, fmt.Errorf("restart server at %s: %w", rootDir, err)
-				}
-				return e.client, nil
-			}
-			if _, err := startSingleLocked(ctx, e.client, rootDir); err != nil {
-				return nil, err
+		// In single-server mode (command is nil) there is one entry, used
+		// regardless of languageID. Otherwise match by languageID field or by
+		// any extension in the set.
+		if len(e.command) != 0 && strings.ToLower(e.languageID) != langLower && !e.extensions[langLower] {
+			continue
+		}
+		if len(scopePaths) == 0 {
+			return m.startEntryLocked(ctx, e, rootDir, languageID, false)
+		}
+		// Undo the scope of the client being replaced before writing the next
+		// one. At another root its scope is a different file.
+		if e.client != nil && sameRoot(e.client.RootDir(), rootDir) {
+			e.client.clearScope()
+		}
+		sc, err := GenerateScopeConfig(rootDir, languageID, scopePaths)
+		if err != nil {
+			return nil, fmt.Errorf("failed to generate scope config: %w", err)
+		}
+		client, err := m.startEntryLocked(ctx, e, rootDir, languageID, true)
+		if err != nil {
+			RemoveScopeConfig(sc)
+			return nil, err
+		}
+		if sc != nil {
+			client.SetScopeConfig(sc) // Shutdown cleans it up
+		}
+		return client, nil
+	}
+	return nil, fmt.Errorf("no server configured for language %q; check get_server_capabilities or reconfigure with the correct server binary", languageID)
+}
+
+// startEntryLocked starts e's server at rootDir, or keeps it if it already runs
+// there and force is false. Caller must hold the write lock.
+func (m *ServerManager) startEntryLocked(ctx context.Context, e *managedEntry, rootDir, languageID string, force bool) (*LSPClient, error) {
+	langLower := strings.ToLower(languageID)
+	// Single-server mode: command is nil; use the pre-created client.
+	if len(e.command) == 0 {
+		if force && e.client != nil && e.client.IsInitialized() {
+			if _, err := e.client.Restart(ctx, rootDir); err != nil {
+				return nil, fmt.Errorf("restart server at %s: %w", rootDir, err)
 			}
 			return e.client, nil
 		}
-		// Match by languageID field or by any extension in the set.
-		if strings.ToLower(e.languageID) == langLower || e.extensions[langLower] {
-			// Keep a server already running at rootDir in the mode this
-			// start asks for. A language that runs in a daemon when started
-			// by language_id moves into one even if a direct server (from
-			// StartAll) runs at the same root.
-			if !force && runningAt(e.client, rootDir) && e.client.IsDaemon() == NeedsDaemon(langLower) {
-				return e.client, nil
-			}
-			// Daemon mode: for languages that need sustained indexing.
-			if NeedsDaemon(langLower) {
-				// Close previous daemon connection (socket only; daemon stays alive).
-				if e.client != nil {
-					_ = e.client.Shutdown(ctx)
-				}
-				client, err := m.startOrConnectDaemon(ctx, rootDir, langLower, e.command, e.settings, e.initOptions)
-				if err != nil {
-					return nil, err
-				}
-				e.client = client
-				e.daemonLang = langLower
-				return client, nil
-			}
-
-			// Direct mode: replace the running server.
-			if e.client != nil {
-				_ = e.client.Shutdown(ctx)
-			}
-			client := e.newClient()
-			if err := client.Initialize(ctx, rootDir); err != nil {
-				return nil, fmt.Errorf("initialize server for %q: %w", languageID, err)
-			}
-			e.client = client
-			return client, nil
+		if _, err := startSingleLocked(ctx, e.client, rootDir); err != nil {
+			return nil, err
 		}
+		return e.client, nil
 	}
-	return nil, fmt.Errorf("no server configured for language %q; check get_server_capabilities or reconfigure with the correct server binary", languageID)
+	// Keep a server already running at rootDir in the mode this
+	// start asks for. A language that runs in a daemon when started
+	// by language_id moves into one even if a direct server (from
+	// StartAll) runs at the same root.
+	if !force && runningAt(e.client, rootDir) && e.client.IsDaemon() == NeedsDaemon(langLower) {
+		return e.client, nil
+	}
+	// Daemon mode: for languages that need sustained indexing.
+	if NeedsDaemon(langLower) {
+		// Close previous daemon connection (socket only; daemon stays alive).
+		if e.client != nil {
+			_ = e.client.Shutdown(ctx)
+		}
+		client, err := m.startOrConnectDaemon(ctx, rootDir, langLower, e.command, e.settings, e.initOptions)
+		if err != nil {
+			return nil, err
+		}
+		e.client = client
+		e.daemonLang = langLower
+		return client, nil
+	}
+
+	// Direct mode: replace the running server.
+	if e.client != nil {
+		_ = e.client.Shutdown(ctx)
+	}
+	client := e.newClient()
+	if err := client.Initialize(ctx, rootDir); err != nil {
+		return nil, fmt.Errorf("initialize server for %q: %w", languageID, err)
+	}
+	e.client = client
+	return client, nil
 }
 
 // RestartDaemon restarts the language server behind a daemon client: it stops

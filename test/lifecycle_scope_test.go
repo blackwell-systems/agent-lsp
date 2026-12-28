@@ -64,8 +64,14 @@ func TestLifecycleScopeKeepsUserConfig(t *testing.T) {
 			}
 			defer session.Close()
 
-			for _, scope := range []string{"a", "b"} {
-				res, err := callTool(ctx, session, "start_lsp", map[string]any{"root_dir": ws, "language_id": "python", "scope": scope})
+			// The second call names the same root through a symlink.
+			alias := filepath.Join(t.TempDir(), "alias")
+			if err := os.Symlink(ws, alias); err != nil {
+				t.Skipf("symlinks unavailable: %v", err)
+			}
+			for _, call := range [][2]string{{"a", ws}, {"b", alias}} {
+				scope, root := call[0], call[1]
+				res, err := callTool(ctx, session, "start_lsp", map[string]any{"root_dir": root, "language_id": "python", "scope": scope})
 				if err != nil {
 					t.Fatal(err)
 				}
