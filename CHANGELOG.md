@@ -3,6 +3,11 @@
 All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, Semantic Versioning.
 
+## [Unreleased]
+
+### Fixed
+- **`start_lsp` keeps the project's own `pyrightconfig.json` or `tsconfig.json` when `scope` changes** ([#97](https://github.com/blackwell-systems/agent-lsp/pull/97)). The file is backed up once and never overwritten, and it is put back when the scope is cleaned up or the server fails to start. A second `scope` now takes effect in single-server mode, and a config you change while a scope is active is left alone. Python, TypeScript and JavaScript servers started by `language_id` keep running in the background with the generated config; your file stays in `<name>.agent-lsp-backup`. Contributed by [@oh-meh](https://github.com/oh-meh).
+
 ## [0.30.1] - 2026-12-23
 
 ### Fixed
