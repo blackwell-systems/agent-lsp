@@ -414,17 +414,14 @@ func UpdateAutoScope(client *LSPClient, filePath, languageID string) {
 	// Scope shift detected; regenerate config.
 	logging.Log(logging.LevelInfo, fmt.Sprintf("auto-scope: shifting scope from %v to %v", current, newScope))
 
+	client.clearScope()
 	sc, err := GenerateScopeConfig(client.RootDir(), languageID, newScope)
 	if err != nil {
 		logging.Log(logging.LevelDebug, fmt.Sprintf("auto-scope: failed to generate config: %v", err))
 		return
 	}
 
-	// Clean up old scope config before setting new one.
 	client.mu.Lock()
-	if client.scopeConfig != nil {
-		RemoveScopeConfig(client.scopeConfig)
-	}
 	client.scopeConfig = sc
 	client.currentScope = newScope
 	client.autoScope = true

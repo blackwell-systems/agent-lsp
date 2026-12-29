@@ -1986,6 +1986,17 @@ func (c *LSPClient) SetScopeConfig(sc *ScopeConfig) {
 	c.scopeConfig = sc
 }
 
+// clearScope undoes this client's scope, if it has one. Call it before
+// GenerateScopeConfig for the same root: cleaning up the old scope afterwards
+// would work on the new config.
+func (c *LSPClient) clearScope() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	RemoveScopeConfig(c.scopeConfig)
+	c.scopeConfig = nil
+	c.currentScope = nil
+}
+
 // AutoScope reports whether auto-scoping is enabled for this client.
 func (c *LSPClient) AutoScope() bool {
 	c.mu.Lock()
