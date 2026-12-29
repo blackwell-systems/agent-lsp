@@ -11,7 +11,7 @@
 //  4. Accept connections, proxy JSON-RPC bidirectionally
 //  5. Run warmup gate; set ready=true in daemon.json on completion
 //  6. Auto-exit after 30 minutes of no connected clients
-//  7. Handle SIGTERM: shutdown LSP, cleanup files, exit
+//  7. Handle SIGTERM: shutdown LSP, undo the scope, cleanup files, exit
 package lsp
 
 import (
@@ -242,6 +242,22 @@ func RunBroker(cfg BrokerConfig) error {
 	// Documents open on the server, counted across connections.
 	docs := newBrokerDocs()
 
+	// StopDaemon waits for this. A server that has not shut down after 3
+	// seconds is killed. A context would not do: a write to a server that no
+	// longer reads its input does not end with it, only with the process.
+	shutdownServer := func() {
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			_ = client.Shutdown(ctx)
+		}()
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+			client.killProcess()
+		}
+	}
+
 	// Main event loop.
 	for {
 		select {
@@ -277,14 +293,14 @@ func RunBroker(cfg BrokerConfig) error {
 			connMu.Unlock()
 			if idle {
 				logging.Log(logging.LevelDebug, "daemon: inactivity timeout, shutting down")
-				_ = client.Shutdown(ctx)
+				shutdownServer()
 				cleanup(dir)
 				return nil
 			}
 
 		case sig := <-sigCh:
 			logging.Log(logging.LevelDebug, fmt.Sprintf("daemon: received %s, shutting down", sig))
-			_ = client.Shutdown(ctx)
+			shutdownServer()
 			connMu.Lock()
 			for c := range connections {
 				c.close()
@@ -520,13 +536,13 @@ func cleanup(dir string) {
 	pidData, err := os.ReadFile(pidPath)
 	if err != nil {
 		// No PID file at all — safe to wipe.
-		os.RemoveAll(dir)
+		_ = cleanupDaemonDir(dir)
 		return
 	}
 	pid, err := strconv.Atoi(strings.TrimSpace(string(pidData)))
 	if err != nil {
 		// PID file unreadable — safe to wipe.
-		os.RemoveAll(dir)
+		_ = cleanupDaemonDir(dir)
 		return
 	}
 	if pid != os.Getpid() {
@@ -534,7 +550,7 @@ func cleanup(dir string) {
 		logging.Log(logging.LevelDebug, fmt.Sprintf("daemon: cleanup skipped — dir %s belongs to PID %d, not us (%d)", dir, pid, os.Getpid()))
 		return
 	}
-	os.RemoveAll(dir)
+	_ = cleanupDaemonDir(dir)
 }
 
 // brokerDocs counts, per document, how many open calls the broker's

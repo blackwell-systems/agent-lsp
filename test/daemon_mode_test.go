@@ -20,9 +20,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -492,8 +494,8 @@ func TestDaemonModePythonTools(t *testing.T) {
 	defer cancel()
 	s := e.connect(ctx, "a")
 	s.startLsp(e, "python")
-	if d := e.onlyDaemon(); d.Protocol != 2 {
-		t.Errorf("broker registered protocol %d, want 2", d.Protocol)
+	if d := e.onlyDaemon(); d.Protocol != 3 {
+		t.Errorf("broker registered protocol %d, want 3", d.Protocol)
 	}
 
 	// Subtests report through their own t, not the parent's.
@@ -770,19 +772,8 @@ func TestDaemonModeBrokerCrash(t *testing.T) {
 	}
 	s.must("open_document", map[string]any{"file_path": e.path("main.py")})
 	broker := e.onlyDaemon().PID
-	servers := dmChildren(broker)
-	if len(servers) == 0 {
-		t.Fatalf("no language server process under broker PID %d", broker)
-	}
-	t.Cleanup(func() {
-		for _, p := range servers {
-			_ = syscall.Kill(p, syscall.SIGKILL)
-		}
-	})
 	// Freeze the language server so the next request stays pending.
-	for _, p := range servers {
-		_ = syscall.Kill(p, syscall.SIGSTOP)
-	}
+	servers := dmFreeze(t, broker)
 
 	type result struct {
 		text  string
@@ -882,6 +873,287 @@ func TestDaemonModeRestart(t *testing.T) {
 	}
 }
 
+// TestDaemonModeScope checks the user's pyrightconfig.json around a scoped
+// daemon. The daemon outlives the session that scoped it, so the config must
+// stay in place when that session or a restart ends, and come back when the
+// daemon stops or, after a crash, when the next one starts or on daemon-stop.
+func TestDaemonModeScope(t *testing.T) {
+	const config, userConfig = "pyrightconfig.json", `{"include": ["."], "strict": ["lib.py"]}`
+	const backup = config + ".agent-lsp-backup"
+	files := dmPythonFiles()
+	files[config] = userConfig
+	e := newDMEnv(t, dmPythonServer(t), files)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	scoped := func(scope string) {
+		t.Helper()
+		if got := e.read(config); !strings.Contains(got, `"`+scope+`"`) || strings.Contains(got, "strict") {
+			t.Errorf("config = %s, want it scoped to %s", got, scope)
+		}
+		if got := e.read(backup); got != userConfig {
+			t.Errorf("backup = %s, want the user's", got)
+		}
+	}
+	restored := func() {
+		t.Helper()
+		if got := e.read(config); got != userConfig {
+			t.Errorf("config = %s, want the user's %s", got, userConfig)
+		}
+		if _, err := os.Stat(e.path(backup)); !os.IsNotExist(err) {
+			t.Errorf("the backup is still there: %v", err)
+		}
+	}
+	start := func(s *dmSession, scope string) {
+		t.Helper()
+		s.must("start_lsp", map[string]any{"root_dir": e.ws, "language_id": "python", "scope": scope})
+		scoped(scope)
+	}
+
+	a := e.connect(ctx, "a")
+	start(a, "one")
+	a.close()
+	scoped("one")
+
+	b := e.connect(ctx, "b")
+	start(b, "two")
+	before := e.onlyDaemon().PID
+	b.must("restart_lsp_server", map[string]any{})
+	if e.onlyDaemon().PID == before {
+		t.Fatal("restart_lsp_server kept the same broker; the test would not cover a restart")
+	}
+	scoped("two")
+	b.close()
+	if out, code := e.cli("daemon-stop", "--root-dir="+e.ws, "--language=python"); code != 0 {
+		t.Fatalf("daemon-stop: exit %d: %s", code, out)
+	}
+	restored()
+
+	c := e.connect(ctx, "c")
+	for scope, recover := range map[string]func(){
+		"three": func() { c.startLsp(e, "python") },
+		"four":  func() { e.cli("daemon-stop", "--all") },
+	} {
+		start(c, scope)
+		broker := e.onlyDaemon().PID
+		for _, p := range append(dmChildren(broker), broker) {
+			_ = syscall.Kill(p, syscall.SIGKILL)
+		}
+		if !dmWaitGone(broker, 10*time.Second) {
+			t.Fatalf("broker PID %d survived SIGKILL", broker)
+		}
+		scoped(scope)
+		recover()
+		restored()
+	}
+}
+
+// TestDaemonModeStopFrozenServer stops a daemon whose language server no longer
+// answers, which is when users are told to run daemon-stop.
+func TestDaemonModeStopFrozenServer(t *testing.T) {
+	for _, blockedWrite := range []bool{false, true} {
+		t.Run(fmt.Sprintf("blockedWrite=%v", blockedWrite), func(t *testing.T) {
+			files := dmPythonFiles()
+			// More than a pipe holds, so writing it to a frozen server blocks.
+			files["big.py"] = strings.Repeat("x = 1\n", 200_000)
+			e := newDMEnv(t, dmPythonServer(t), files)
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			s := e.connect(ctx, "a")
+			s.must("start_lsp", map[string]any{"root_dir": e.ws, "language_id": "python", "scope": "one"})
+			servers := dmFreeze(t, e.onlyDaemon().PID)
+			if blockedWrite {
+				go func() {
+					_, _ = callTool(ctx, s.session, "open_document", map[string]any{"file_path": e.path("big.py"), "language_id": "python"})
+				}()
+				time.Sleep(2 * time.Second) // for the write to reach the server
+			}
+			if out, code := e.cli("daemon-stop", "--root-dir="+e.ws, "--language=python"); code != 0 {
+				t.Errorf("daemon-stop: exit %d: %s", code, out)
+			}
+			if _, err := os.Stat(e.path("pyrightconfig.json")); !os.IsNotExist(err) {
+				t.Errorf("the generated config is still there after daemon-stop: %v", err)
+			}
+			for _, p := range servers {
+				if dmAlive(p) {
+					t.Errorf("language server PID %d outlived its daemon", p)
+				}
+			}
+		})
+	}
+}
+
+// TestDaemonModeStopFrozenBroker checks that a daemon that does not stop is
+// reported, and that no second one is started beside it.
+func TestDaemonModeStopFrozenBroker(t *testing.T) {
+	e := newDMEnv(t, dmPythonServer(t), dmPythonFiles())
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	s := e.connect(ctx, "a")
+	s.must("start_lsp", map[string]any{"root_dir": e.ws, "language_id": "python", "scope": "one"})
+	d := e.waitForDaemon("broker ready", 60*time.Second, func(ds []dmDaemonInfo) bool { return len(ds) == 1 && ds[0].Ready })[0]
+	_ = syscall.Kill(d.PID, syscall.SIGSTOP)
+	t.Cleanup(func() { _ = syscall.Kill(d.PID, syscall.SIGCONT) })
+
+	if out, isErr := s.call("restart_lsp_server", map[string]any{}); !isErr || !strings.Contains(out, "still running") {
+		t.Errorf("restart_lsp_server: isError=%v: %s", isErr, out)
+	}
+
+	raw, err := os.ReadFile(d.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outdated := regexp.MustCompile(`"protocol": \d+`).ReplaceAll(raw, []byte(`"protocol": 1`))
+	if err := os.WriteFile(d.path, outdated, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stopped := make(chan int, 1)
+	go func() {
+		_, code := e.cli("daemon-stop", "--all")
+		stopped <- code
+	}()
+	if out, isErr := s.call("start_lsp", map[string]any{"root_dir": e.ws, "language_id": "python"}); !isErr || !strings.Contains(out, "still running") {
+		t.Errorf("start_lsp with an outdated broker that does not stop: isError=%v: %s", isErr, out)
+	}
+	if code := <-stopped; code != 1 {
+		t.Errorf("daemon-stop --all: exit %d, want 1", code)
+	}
+	if got := e.onlyDaemon().PID; got != d.PID {
+		t.Errorf("daemon PID = %d, want still %d", got, d.PID)
+	}
+
+	// The daemon keeps its scope until it does stop.
+	if got := e.read("pyrightconfig.json"); !strings.Contains(got, `"one"`) {
+		t.Errorf("config = %s, want it still scoped", got)
+	}
+	_ = syscall.Kill(d.PID, syscall.SIGCONT)
+	if !dmWaitGone(d.PID, 10*time.Second) {
+		t.Fatalf("broker PID %d did not stop", d.PID)
+	}
+	if _, err := os.Stat(e.path("pyrightconfig.json")); !os.IsNotExist(err) {
+		t.Errorf("the generated config is still there after the daemon stopped: %v", err)
+	}
+}
+
+// TestDaemonModeStopCannotRestore stops a daemon while the project is read-only.
+func TestDaemonModeStopCannotRestore(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can write to a read-only directory")
+	}
+	const userConfig = `{"include": ["."]}`
+	files := dmPythonFiles()
+	files["pyrightconfig.json"] = userConfig
+	e := newDMEnv(t, dmPythonServer(t), files)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	s := e.connect(ctx, "a")
+	s.must("start_lsp", map[string]any{"root_dir": e.ws, "language_id": "python", "scope": "one"})
+	if err := os.Chmod(e.ws, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(e.ws, 0o755) })
+	if out, code := e.cli("daemon-stop", "--root-dir="+e.ws, "--language=python"); code != 1 || !strings.Contains(out, "could not be undone") {
+		t.Errorf("daemon-stop: exit %d: %s", code, out)
+	}
+	if out, code := e.cli("daemon-stop", "--all"); code != 1 || !strings.Contains(out, "could not be undone") {
+		t.Errorf("daemon-stop --all while the project is read-only: exit %d: %s", code, out)
+	}
+	if err := os.Chmod(e.ws, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out, code := e.cli("daemon-stop", "--all"); code != 0 {
+		t.Errorf("daemon-stop --all: exit %d: %s", code, out)
+	}
+	if got := e.read("pyrightconfig.json"); got != userConfig {
+		t.Errorf("config = %s, want the user's %s", got, userConfig)
+	}
+}
+
+// TestDaemonModeScopeSlowStart gives up on a broker that takes too long to
+// start. It is still running, so it keeps the scope until it exits.
+func TestDaemonModeScopeSlowStart(t *testing.T) {
+	const userConfig = `{"include": ["."]}`
+	srv := dmServer{languageID: "python", extensions: []string{"py"}, command: []string{"sleep", "60"}}
+	e := newDMEnv(t, srv, map[string]string{"pyrightconfig.json": userConfig})
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	s := e.connect(ctx, "a", "AGENT_LSP_BROKER_TIMEOUT_MS=1500")
+	if out, isErr := s.call("start_lsp", map[string]any{"root_dir": e.ws, "language_id": "python", "scope": "one"}); !isErr {
+		t.Fatalf("start_lsp: %s", out)
+	}
+	if got := e.read("pyrightconfig.json"); !strings.Contains(got, `"one"`) {
+		t.Errorf("config = %s, want it still scoped", got)
+	}
+	files, _ := filepath.Glob(filepath.Join(e.daemonsDir(), "*", "daemon.pid"))
+	if len(files) != 1 {
+		t.Fatalf("daemon.pid files = %v, want one", files)
+	}
+	b, _ := os.ReadFile(files[0])
+	broker, _ := strconv.Atoi(string(b))
+	// Its language server dies, so the broker fails to start and exits.
+	for _, p := range dmChildren(broker) {
+		_ = syscall.Kill(p, syscall.SIGKILL)
+	}
+	if !dmWaitGone(broker, 10*time.Second) {
+		t.Fatalf("broker PID %d is still running", broker)
+	}
+	if got := e.read("pyrightconfig.json"); got != userConfig {
+		t.Errorf("config = %s, want the user's %s", got, userConfig)
+	}
+}
+
+// TestDaemonModeScopeKilledDuringStart kills agent-lsp, and then the broker,
+// while the broker still waits for its language server to initialize.
+func TestDaemonModeScopeKilledDuringStart(t *testing.T) {
+	const userConfig = `{"include": ["."]}`
+	srv := dmServer{languageID: "python", extensions: []string{"py"}, command: []string{"sleep", "60"}}
+	e := newDMEnv(t, srv, map[string]string{"pyrightconfig.json": userConfig})
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	s := e.connect(ctx, "a")
+	go func() {
+		_, _ = callTool(ctx, s.session, "start_lsp", map[string]any{"root_dir": e.ws, "language_id": "python", "scope": "one"})
+	}()
+	var broker int
+	for broker == 0 || len(dmChildren(broker)) == 0 {
+		if ctx.Err() != nil {
+			t.Fatal("no broker with a language server appeared")
+		}
+		time.Sleep(50 * time.Millisecond)
+		if files, _ := filepath.Glob(filepath.Join(e.daemonsDir(), "*", "daemon.pid")); len(files) == 1 {
+			b, _ := os.ReadFile(files[0])
+			broker, _ = strconv.Atoi(string(b))
+		}
+	}
+	for _, p := range append(dmChildren(broker), s.cmd.Process.Pid, broker) {
+		_ = syscall.Kill(p, syscall.SIGKILL)
+	}
+	if !dmWaitGone(broker, 10*time.Second) {
+		t.Fatalf("broker PID %d survived SIGKILL", broker)
+	}
+	if got := e.read("pyrightconfig.json"); got == userConfig {
+		t.Fatal("the scope was not in place yet; this test covers nothing")
+	}
+	e.cli("daemon-stop", "--all")
+	if got := e.read("pyrightconfig.json"); got != userConfig {
+		t.Errorf("config = %s, want the user's %s", got, userConfig)
+	}
+}
+
+// dmFreeze suspends the language server under a broker, so that it stops
+// answering, and returns its PIDs. Cleanup kills it.
+func dmFreeze(t *testing.T, broker int) []int {
+	t.Helper()
+	servers := dmChildren(broker)
+	if len(servers) == 0 {
+		t.Fatalf("no language server process under broker PID %d", broker)
+	}
+	for _, p := range servers {
+		_ = syscall.Kill(p, syscall.SIGSTOP)
+		t.Cleanup(func() { _ = syscall.Kill(p, syscall.SIGKILL) })
+	}
+	return servers
+}
+
 // dmChildren returns the PIDs of pid's child processes (the language server
 // under a broker).
 func dmChildren(pid int) []int {
@@ -942,8 +1214,8 @@ func TestDaemonModeOutdatedBroker(t *testing.T) {
 				t.Errorf("outdated broker PID %d is still running", old.PID)
 			}
 			d := e.onlyDaemon()
-			if d.PID == old.PID || d.Protocol != 2 {
-				t.Errorf("registry after replacement: PID %d protocol %d; want a new broker with protocol 2 (old PID %d)", d.PID, d.Protocol, old.PID)
+			if d.PID == old.PID || d.Protocol != 3 {
+				t.Errorf("registry after replacement: PID %d protocol %d; want a new broker with protocol 3 (old PID %d)", d.PID, d.Protocol, old.PID)
 			}
 			s2.must("open_document", map[string]any{"file_path": e.path("bad.py")})
 			if out := coldDiagnostics(s2, e.path("bad.py"), isAssignErr); !isAssignErr(out) {
@@ -1129,7 +1401,7 @@ func TestDaemonModeTypeScript(t *testing.T) {
 	defer cancel()
 	s := e.connect(ctx, "a")
 	s.startLsp(e, "typescript")
-	if d := e.onlyDaemon(); d.Protocol != 2 || d.LanguageID != "typescript" {
+	if d := e.onlyDaemon(); d.Protocol != 3 || d.LanguageID != "typescript" {
 		t.Errorf("registry: %+v", d)
 	}
 

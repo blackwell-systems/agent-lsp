@@ -25,7 +25,8 @@ func TestLifecycleScopeKeepsUserConfig(t *testing.T) {
 		name string
 		args []string
 		// userFile holds the user's config once agent-lsp has exited. A
-		// daemon keeps running with its scope, so there it stays backed up.
+		// daemon keeps running with its scope, so there it stays backed up
+		// until the daemon stops.
 		userFile string
 	}{
 		{"direct", []string{"python", pyright, "--stdio"}, "pyrightconfig.json"},
@@ -94,6 +95,15 @@ func TestLifecycleScopeKeepsUserConfig(t *testing.T) {
 			}
 			if string(got) != userConfig {
 				t.Errorf("%s = %s, want the user's %s", tt.userFile, got, userConfig)
+			}
+
+			stop := exec.Command(getMultilangBinary(t), "daemon-stop", "--all")
+			stop.Env = cmd.Env
+			if out, err := stop.CombinedOutput(); err != nil {
+				t.Fatalf("daemon-stop: %v: %s", err, out)
+			}
+			if got, err := os.ReadFile(configPath); err != nil || string(got) != userConfig {
+				t.Errorf("with no daemon left the config is %s, %v; want the user's %s", got, err, userConfig)
 			}
 		})
 	}
