@@ -177,30 +177,30 @@ func TestDaemonScope_HeldDuringRestart(t *testing.T) {
 	}
 }
 
-// TestDaemonScope_FailedRestoreIsRetried makes the first restore fail: a
-// directory cannot be renamed over the generated config.
+// TestDaemonScope_FailedRestoreIsRetried makes the first restore fail: no
+// platform renames a file whose name contains a NUL.
 func TestDaemonScope_FailedRestoreIsRetried(t *testing.T) {
 	setHome(t)
 	root, configPath, userConfig := scopeFixture(t, "python")
 	dir := scopedDaemon(t, root, "python", "a")
-	backup := configPath + ".agent-lsp-backup"
-	if err := os.Remove(backup); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(backup, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	CleanupStaleDaemons()
-	if readDaemonScope(dir) == nil {
-		t.Fatal("the scope's record is gone although the config was not put back")
-	}
-	if err := os.Remove(backup); err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, backup, userConfig)
-	CleanupStaleDaemons()
-	if got := readFile(t, configPath); got != userConfig {
-		t.Errorf("config = %s, want the user's %s", got, userConfig)
+	sc := readDaemonScope(dir)
+	backup := sc.BackedUpFiles[configPath]
+	for _, tt := range []struct{ backup, want string }{
+		{"\x00", string(sc.Content)},
+		{backup, userConfig},
+	} {
+		sc.BackedUpFiles[configPath] = tt.backup
+		if err := recordDaemonScope(root, "python", sc); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(dir, "daemon.pid"), "999999999")
+		CleanupStaleDaemons()
+		if got := readFile(t, configPath); got != tt.want {
+			t.Errorf("config = %s, want %s", got, tt.want)
+		}
+		if kept := readDaemonScope(dir) != nil; kept != (tt.backup != backup) {
+			t.Errorf("backup %q: record kept = %v", tt.backup, kept)
+		}
 	}
 	wantGone(t, dir)
 }
