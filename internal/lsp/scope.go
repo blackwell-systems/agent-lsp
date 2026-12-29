@@ -62,8 +62,8 @@ func GenerateScopeConfig(rootDir string, languageID string, scopePaths []string)
 
 // RemoveScopeConfig removes any generated config files and restores backups.
 // A file that is no longer the one sc wrote is left alone, with its backup: the
-// user, or another session's scope, has replaced it since. It reports whether
-// everything was undone.
+// user, or another session's scope, has replaced it since. It returns false when
+// a file could not be put back or removed, which is worth another try later.
 func RemoveScopeConfig(sc *ScopeConfig) bool {
 	if sc == nil {
 		return true
@@ -73,19 +73,19 @@ func RemoveScopeConfig(sc *ScopeConfig) bool {
 		data, err := readRegularFile(path)
 		if !os.IsNotExist(err) && (err != nil || !bytes.Equal(data, sc.Content)) {
 			logging.Log(logging.LevelWarning, fmt.Sprintf("scope: %s was changed since it was generated; leaving it in place", path))
-			done = false
 			continue
 		}
 		if backup, ok := sc.BackedUpFiles[path]; ok {
 			// Restore the original file.
 			if err := os.Rename(backup, path); err != nil {
-				logging.Log(logging.LevelDebug, fmt.Sprintf("scope: failed to restore backup %s: %v", backup, err))
-				done = false
+				logging.Log(logging.LevelWarning, fmt.Sprintf("scope: failed to restore backup %s: %v", backup, err))
+				// Without a backup there is nothing to try again.
+				done = done && os.IsNotExist(err)
 			}
 		} else {
 			// Remove our generated file.
 			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-				logging.Log(logging.LevelDebug, fmt.Sprintf("scope: failed to remove %s: %v", path, err))
+				logging.Log(logging.LevelWarning, fmt.Sprintf("scope: failed to remove %s: %v", path, err))
 				done = false
 			}
 		}
@@ -97,7 +97,8 @@ func RemoveScopeConfig(sc *ScopeConfig) bool {
 const daemonScopeFile = "scope.json"
 
 // recordDaemonScope hands sc over to the daemon for rootDir and languageID,
-// whose cleanup undoes it (see cleanupDaemonDir).
+// whose cleanup undoes it (see cleanupDaemonDir). When that daemon has yet to
+// start, this process claims its state directory until the broker does.
 func recordDaemonScope(rootDir, languageID string, sc *ScopeConfig) error {
 	if sc == nil {
 		return nil
@@ -110,9 +111,15 @@ func recordDaemonScope(rootDir, languageID string, sc *ScopeConfig) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("scope: failed to record the scope for the daemon: %w", err)
 	}
+	if !daemonDirInUse(dir) {
+		if err := claimDaemonDir(dir); err != nil {
+			return fmt.Errorf("scope: failed to record the scope for the daemon: %w", err)
+		}
+	}
 	if err := os.WriteFile(filepath.Join(dir, daemonScopeFile), data, 0o600); err != nil {
 		return fmt.Errorf("scope: failed to record the scope for the daemon: %w", err)
 	}
+	_ = os.RemoveAll(heldScopeDir(rootDir, languageID))
 	return nil
 }
 
@@ -135,14 +142,48 @@ func readDaemonScope(dir string) *ScopeConfig {
 	return &sc
 }
 
-// takeDaemonScope is readDaemonScope for a caller that takes the scope over:
-// the daemon no longer undoes it.
-func takeDaemonScope(dir string) *ScopeConfig {
+// heldScopeDir is where holdDaemonScope keeps a daemon's scope. It is a state
+// directory like a daemon's, so the scope is undone if its owner dies.
+func heldScopeDir(rootDir, languageID string) string {
+	return DaemonDir(rootDir, languageID) + "-restart"
+}
+
+// holdDaemonScope takes a daemon's scope, if it has one, away from it, so that
+// the daemon can be replaced without undoing the scope. This process holds it
+// until recordDaemonScope hands it to the next daemon.
+func holdDaemonScope(rootDir, languageID string) (*ScopeConfig, error) {
+	dir, held := DaemonDir(rootDir, languageID), heldScopeDir(rootDir, languageID)
 	sc := readDaemonScope(dir)
-	if sc != nil {
-		_ = os.Remove(filepath.Join(dir, daemonScopeFile))
+	if sc == nil {
+		return nil, nil
 	}
-	return sc
+	err := os.MkdirAll(held, 0o700)
+	if err == nil {
+		err = claimDaemonDir(held)
+	}
+	if err == nil {
+		err = os.Rename(filepath.Join(dir, daemonScopeFile), filepath.Join(held, daemonScopeFile))
+	}
+	if err != nil {
+		return nil, fmt.Errorf("scope: failed to keep the scope for the next daemon: %w", err)
+	}
+	return sc, nil
+}
+
+// undoFailedStart undoes sc, the scope of a server that did not start, and
+// removes what recordDaemonScope and holdDaemonScope left for it. A record that
+// stayed behind would undo the next scope with the same paths.
+func undoFailedStart(rootDir, languageID string, sc *ScopeConfig) {
+	if sc == nil {
+		return
+	}
+	undone := RemoveScopeConfig(sc)
+	for _, dir := range []string{DaemonDir(rootDir, languageID), heldScopeDir(rootDir, languageID)} {
+		if undone {
+			_ = os.Remove(filepath.Join(dir, daemonScopeFile))
+		}
+		cleanup(dir)
+	}
 }
 
 // undoDaemonScopes undoes the scopes daemons have recorded for configPath, also

@@ -20,9 +20,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -948,22 +950,106 @@ func TestDaemonModeScope(t *testing.T) {
 // TestDaemonModeStopFrozenServer stops a daemon whose language server no longer
 // answers, which is when users are told to run daemon-stop.
 func TestDaemonModeStopFrozenServer(t *testing.T) {
+	for _, blockedWrite := range []bool{false, true} {
+		t.Run(fmt.Sprintf("blockedWrite=%v", blockedWrite), func(t *testing.T) {
+			files := dmPythonFiles()
+			// More than a pipe holds, so writing it to a frozen server blocks.
+			files["big.py"] = strings.Repeat("x = 1\n", 200_000)
+			e := newDMEnv(t, dmPythonServer(t), files)
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			s := e.connect(ctx, "a")
+			s.must("start_lsp", map[string]any{"root_dir": e.ws, "language_id": "python", "scope": "one"})
+			servers := dmFreeze(t, e.onlyDaemon().PID)
+			if blockedWrite {
+				go func() {
+					_, _ = callTool(ctx, s.session, "open_document", map[string]any{"file_path": e.path("big.py"), "language_id": "python"})
+				}()
+				time.Sleep(2 * time.Second) // for the write to reach the server
+			}
+			if out, code := e.cli("daemon-stop", "--root-dir="+e.ws, "--language=python"); code != 0 {
+				t.Errorf("daemon-stop: exit %d: %s", code, out)
+			}
+			if _, err := os.Stat(e.path("pyrightconfig.json")); !os.IsNotExist(err) {
+				t.Errorf("the generated config is still there after daemon-stop: %v", err)
+			}
+			for _, p := range servers {
+				if dmAlive(p) {
+					t.Errorf("language server PID %d outlived its daemon", p)
+				}
+			}
+		})
+	}
+}
+
+// TestDaemonModeStopFrozenBroker checks that a daemon that does not stop is
+// reported, and that no second one is started beside it.
+func TestDaemonModeStopFrozenBroker(t *testing.T) {
 	e := newDMEnv(t, dmPythonServer(t), dmPythonFiles())
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	s := e.connect(ctx, "a")
+	s.startLsp(e, "python")
+	d := e.waitForDaemon("broker ready", 60*time.Second, func(ds []dmDaemonInfo) bool { return len(ds) == 1 && ds[0].Ready })[0]
+	_ = syscall.Kill(d.PID, syscall.SIGSTOP)
+	t.Cleanup(func() { _ = syscall.Kill(d.PID, syscall.SIGCONT) })
+
+	if out, isErr := s.call("restart_lsp_server", map[string]any{}); !isErr || !strings.Contains(out, "still running") {
+		t.Errorf("restart_lsp_server: isError=%v: %s", isErr, out)
+	}
+
+	raw, err := os.ReadFile(d.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outdated := regexp.MustCompile(`"protocol": \d+`).ReplaceAll(raw, []byte(`"protocol": 1`))
+	if err := os.WriteFile(d.path, outdated, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stopped := make(chan int, 1)
+	go func() {
+		_, code := e.cli("daemon-stop", "--all")
+		stopped <- code
+	}()
+	if out, isErr := s.call("start_lsp", map[string]any{"root_dir": e.ws, "language_id": "python"}); !isErr || !strings.Contains(out, "still running") {
+		t.Errorf("start_lsp with an outdated broker that does not stop: isError=%v: %s", isErr, out)
+	}
+	if code := <-stopped; code != 1 {
+		t.Errorf("daemon-stop --all: exit %d, want 1", code)
+	}
+	if got := e.onlyDaemon().PID; got != d.PID {
+		t.Errorf("daemon PID = %d, want still %d", got, d.PID)
+	}
+}
+
+// TestDaemonModeStopCannotRestore stops a daemon while the project is read-only.
+func TestDaemonModeStopCannotRestore(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can write to a read-only directory")
+	}
+	const userConfig = `{"include": ["."]}`
+	files := dmPythonFiles()
+	files["pyrightconfig.json"] = userConfig
+	e := newDMEnv(t, dmPythonServer(t), files)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	s := e.connect(ctx, "a")
 	s.must("start_lsp", map[string]any{"root_dir": e.ws, "language_id": "python", "scope": "one"})
-	servers := dmFreeze(t, e.onlyDaemon().PID)
-	if out, code := e.cli("daemon-stop", "--root-dir="+e.ws, "--language=python"); code != 0 {
+	if err := os.Chmod(e.ws, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(e.ws, 0o755) })
+	if out, code := e.cli("daemon-stop", "--root-dir="+e.ws, "--language=python"); code != 1 || !strings.Contains(out, "could not be undone") {
 		t.Errorf("daemon-stop: exit %d: %s", code, out)
 	}
-	if _, err := os.Stat(e.path("pyrightconfig.json")); !os.IsNotExist(err) {
-		t.Errorf("the generated config is still there after daemon-stop: %v", err)
+	if err := os.Chmod(e.ws, 0o755); err != nil {
+		t.Fatal(err)
 	}
-	for _, p := range servers {
-		if dmAlive(p) {
-			t.Errorf("language server PID %d outlived its daemon", p)
-		}
+	if out, code := e.cli("daemon-stop", "--all"); code != 0 {
+		t.Errorf("daemon-stop --all: exit %d: %s", code, out)
+	}
+	if got := e.read("pyrightconfig.json"); got != userConfig {
+		t.Errorf("config = %s, want the user's %s", got, userConfig)
 	}
 }
 

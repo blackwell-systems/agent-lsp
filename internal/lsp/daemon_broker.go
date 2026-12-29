@@ -242,12 +242,20 @@ func RunBroker(cfg BrokerConfig) error {
 	// Documents open on the server, counted across connections.
 	docs := newBrokerDocs()
 
-	// StopDaemon waits for this. A server that does not answer is killed
-	// rather than given the whole request timeout.
+	// StopDaemon waits for this. A server that has not shut down after 3
+	// seconds is killed. A context would not do: a write to a server that no
+	// longer reads its input does not end with it, only with the process.
 	shutdownServer := func() {
-		stopCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		defer cancel()
-		_ = client.Shutdown(stopCtx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			_ = client.Shutdown(ctx)
+		}()
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+			client.killProcess()
+		}
 	}
 
 	// Main event loop.

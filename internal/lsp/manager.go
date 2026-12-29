@@ -354,7 +354,7 @@ func (m *ServerManager) StartScoped(ctx context.Context, rootDir, languageID str
 		}
 		client, err := m.startEntryLocked(ctx, e, rootDir, languageID, true, sc)
 		if err != nil {
-			RemoveScopeConfig(sc)
+			undoFailedStart(rootDir, langLower, sc)
 			return nil, err
 		}
 		if sc != nil && !client.IsDaemon() {
@@ -439,15 +439,23 @@ func (m *ServerManager) RestartDaemon(ctx context.Context, client *LSPClient, ro
 		// The new daemon keeps the scope, so the old one must not undo it.
 		var sc *ScopeConfig
 		if sameRoot(oldRoot, rootDir) {
-			sc = takeDaemonScope(DaemonDir(oldRoot, e.daemonLang))
+			rootDir = oldRoot // daemons are found by the path as written
+			var err error
+			if sc, err = holdDaemonScope(oldRoot, e.daemonLang); err != nil {
+				return nil, err
+			}
 		}
 		_ = client.Shutdown(ctx)
-		if err := StopDaemon(oldRoot, e.daemonLang); err != nil {
+		if err := StopDaemon(oldRoot, e.daemonLang); errors.Is(err, errDaemonStillRunning) {
+			undoFailedStart(rootDir, e.daemonLang, sc)
+			e.client = nil
+			return nil, err
+		} else if err != nil {
 			logging.Log(logging.LevelDebug, fmt.Sprintf("RestartDaemon: stop %s daemon at %s: %v", e.daemonLang, oldRoot, err))
 		}
 		fresh, err := m.startOrConnectDaemon(ctx, rootDir, e.daemonLang, e.command, e.settings, e.initOptions, sc)
 		if err != nil {
-			RemoveScopeConfig(sc)
+			undoFailedStart(rootDir, e.daemonLang, sc)
 			e.client = nil
 			return nil, err
 		}
@@ -463,7 +471,8 @@ func (m *ServerManager) RestartDaemon(ctx context.Context, client *LSPClient, ro
 // stop it (agent-lsp daemon-stop) for changed settings to take effect.
 //
 // sc, if any, is recorded for the daemon, which keeps the scope after this
-// session and undoes it when it stops. On an error the caller undoes it.
+// session and undoes it when it stops. On an error the caller undoes it
+// (undoFailedStart).
 func (m *ServerManager) startOrConnectDaemon(ctx context.Context, rootDir, languageID string, command []string, settings map[string]any, initOptions any, sc *ScopeConfig) (*LSPClient, error) {
 	// Remove state for daemons whose processes died without cleanup.
 	CleanupStaleDaemons()
@@ -474,7 +483,9 @@ func (m *ServerManager) startOrConnectDaemon(ctx context.Context, rootDir, langu
 		// Started by an older agent-lsp: it lacks what this version relies on
 		// (protocol 2 relays pushed diagnostics), so replace it.
 		logging.Log(logging.LevelInfo, fmt.Sprintf("daemon: replacing %s daemon (PID %d) that speaks broker protocol %d, want %d", languageID, info.PID, info.Protocol, BrokerProtocol))
-		if err := StopDaemon(rootDir, languageID); err != nil {
+		if err := StopDaemon(rootDir, languageID); errors.Is(err, errDaemonStillRunning) {
+			return nil, fmt.Errorf("daemon: replacing outdated daemon: %w", err)
+		} else if err != nil {
 			logging.Log(logging.LevelWarning, fmt.Sprintf("daemon: stopping outdated daemon: %v", err))
 		}
 		info, err = nil, nil

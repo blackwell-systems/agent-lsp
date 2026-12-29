@@ -15,6 +15,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -168,17 +169,35 @@ func daemonDirs() []string {
 // CleanupStaleDaemons removes daemon state for processes that are no longer running.
 func CleanupStaleDaemons() {
 	for _, dir := range daemonDirs() {
-		pidData, err := os.ReadFile(filepath.Join(dir, "daemon.pid"))
-		if err != nil {
-			cleanupDaemonDir(dir)
-			continue
-		}
-		pid, err := strconv.Atoi(strings.TrimSpace(string(pidData)))
-		if err != nil || !processAlive(pid) {
+		if !daemonDirInUse(dir) {
 			cleanupDaemonDir(dir)
 		}
 	}
 }
+
+// daemonDirOwner returns the PID in a state directory: the broker's or, until
+// that has started, that of the process starting it (see claimDaemonDir).
+func daemonDirOwner(dir string) (int, error) {
+	data, err := os.ReadFile(filepath.Join(dir, "daemon.pid"))
+	if err != nil {
+		return 0, err
+	}
+	return strconv.Atoi(strings.TrimSpace(string(data)))
+}
+
+func daemonDirInUse(dir string) bool {
+	pid, err := daemonDirOwner(dir)
+	return err == nil && processAlive(pid)
+}
+
+// claimDaemonDir makes this process the owner of a state directory, so that
+// other sessions do not take it for a dead daemon's.
+func claimDaemonDir(dir string) error {
+	return os.WriteFile(filepath.Join(dir, "daemon.pid"), []byte(strconv.Itoa(os.Getpid())), 0o644)
+}
+
+// errDaemonStillRunning is the error of StopDaemon when the daemon did not exit.
+var errDaemonStillRunning = errors.New("still running")
 
 // daemonStopTimeout is how long StopDaemon waits for a daemon to exit.
 const daemonStopTimeout = 10 * time.Second
@@ -190,22 +209,29 @@ const daemonStopTimeout = 10 * time.Second
 // `agent-lsp daemon-stop` CLI a no-op on Windows.
 //
 // It returns once the daemon has exited and its state is cleaned up, so the
-// user's config is back in place by then.
+// user's config is back in place by then, or an error says that it is not.
 func StopDaemon(rootDir, languageID string) error {
 	info, err := FindRunningDaemon(rootDir, languageID)
 	if err != nil || info == nil {
 		return fmt.Errorf("no running daemon found for %s at %s", languageID, rootDir)
 	}
-	if err := terminateProcess(info.PID); err != nil {
-		return fmt.Errorf("terminating daemon PID %d: %w", info.PID, err)
+	if err := terminateProcess(info.PID); err != nil && processAlive(info.PID) {
+		return fmt.Errorf("terminating daemon PID %d, which is %w: %v", info.PID, errDaemonStillRunning, err)
 	}
 	for deadline := time.Now().Add(daemonStopTimeout); processAlive(info.PID); time.Sleep(100 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			return fmt.Errorf("daemon PID %d was told to stop but is still running after %s", info.PID, daemonStopTimeout)
+			return fmt.Errorf("daemon PID %d was told to stop but is %w after %s; try again in a moment", info.PID, errDaemonStillRunning, daemonStopTimeout)
 		}
 	}
-	// On Windows the broker is killed before it can clean up; this does it.
-	_, _ = FindRunningDaemon(rootDir, languageID)
+	// On Windows the broker is killed before it can clean up; this does it. Not
+	// through daemon.json, which the broker may have been writing just then.
+	dir := DaemonDir(rootDir, languageID)
+	if pid, err := daemonDirOwner(dir); err == nil && pid == info.PID {
+		cleanupDaemonDir(dir)
+	}
+	if sc := readDaemonScope(dir); sc != nil && !daemonDirInUse(dir) {
+		return fmt.Errorf("daemon PID %d has stopped, but its scope could not be undone: %s is still the generated one; agent-lsp daemon-stop --all tries again", info.PID, strings.Join(sc.GeneratedFiles, ", "))
+	}
 	return nil
 }
 
@@ -236,8 +262,17 @@ func ListDaemons() []*DaemonInfo {
 
 // cleanupDaemonDir removes the state directory of a daemon that has stopped.
 // The scope is undone first: once the directory is gone, others take the daemon
-// for stopped and may start the next one.
+// for stopped and may start the next one. When that fails, the record stays for
+// the next CleanupStaleDaemons to try again.
 func cleanupDaemonDir(dir string) {
-	RemoveScopeConfig(readDaemonScope(dir))
-	os.RemoveAll(dir)
+	if RemoveScopeConfig(readDaemonScope(dir)) {
+		os.RemoveAll(dir)
+		return
+	}
+	entries, _ := os.ReadDir(dir)
+	for _, entry := range entries {
+		if entry.Name() != daemonScopeFile {
+			os.RemoveAll(filepath.Join(dir, entry.Name()))
+		}
+	}
 }
