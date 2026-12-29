@@ -341,7 +341,7 @@ func (m *ServerManager) StartScoped(ctx context.Context, rootDir, languageID str
 			continue
 		}
 		if len(scopePaths) == 0 {
-			return m.startEntryLocked(ctx, e, rootDir, languageID, false)
+			return m.startEntryLocked(ctx, e, rootDir, languageID, false, nil)
 		}
 		// Undo the scope of the client being replaced before writing the next
 		// one. At another root its scope is a different file.
@@ -352,12 +352,12 @@ func (m *ServerManager) StartScoped(ctx context.Context, rootDir, languageID str
 		if err != nil {
 			return nil, fmt.Errorf("failed to generate scope config: %w", err)
 		}
-		client, err := m.startEntryLocked(ctx, e, rootDir, languageID, true)
+		client, err := m.startEntryLocked(ctx, e, rootDir, languageID, true, sc)
 		if err != nil {
 			RemoveScopeConfig(sc)
 			return nil, err
 		}
-		if sc != nil {
+		if sc != nil && !client.IsDaemon() {
 			client.SetScopeConfig(sc) // Shutdown cleans it up
 		}
 		return client, nil
@@ -366,8 +366,9 @@ func (m *ServerManager) StartScoped(ctx context.Context, rootDir, languageID str
 }
 
 // startEntryLocked starts e's server at rootDir, or keeps it if it already runs
-// there and force is false. Caller must hold the write lock.
-func (m *ServerManager) startEntryLocked(ctx context.Context, e *managedEntry, rootDir, languageID string, force bool) (*LSPClient, error) {
+// there and force is false. A daemon takes over sc, the scope generated for it.
+// Caller must hold the write lock.
+func (m *ServerManager) startEntryLocked(ctx context.Context, e *managedEntry, rootDir, languageID string, force bool, sc *ScopeConfig) (*LSPClient, error) {
 	langLower := strings.ToLower(languageID)
 	// Single-server mode: command is nil; use the pre-created client.
 	if len(e.command) == 0 {
@@ -395,7 +396,7 @@ func (m *ServerManager) startEntryLocked(ctx context.Context, e *managedEntry, r
 		if e.client != nil {
 			_ = e.client.Shutdown(ctx)
 		}
-		client, err := m.startOrConnectDaemon(ctx, rootDir, langLower, e.command, e.settings, e.initOptions)
+		client, err := m.startOrConnectDaemon(ctx, rootDir, langLower, e.command, e.settings, e.initOptions, sc)
 		if err != nil {
 			return nil, err
 		}
@@ -435,13 +436,18 @@ func (m *ServerManager) RestartDaemon(ctx context.Context, client *LSPClient, ro
 			continue
 		}
 		oldRoot := client.RootDir()
+		// The new daemon keeps the scope, so the old one must not undo it.
+		var sc *ScopeConfig
+		if sameRoot(oldRoot, rootDir) {
+			sc = takeDaemonScope(DaemonDir(oldRoot, e.daemonLang))
+		}
 		_ = client.Shutdown(ctx)
 		if err := StopDaemon(oldRoot, e.daemonLang); err != nil {
 			logging.Log(logging.LevelDebug, fmt.Sprintf("RestartDaemon: stop %s daemon at %s: %v", e.daemonLang, oldRoot, err))
 		}
-		waitForDaemonGone(oldRoot, e.daemonLang, 10*time.Second)
-		fresh, err := m.startOrConnectDaemon(ctx, rootDir, e.daemonLang, e.command, e.settings, e.initOptions)
+		fresh, err := m.startOrConnectDaemon(ctx, rootDir, e.daemonLang, e.command, e.settings, e.initOptions, sc)
 		if err != nil {
+			RemoveScopeConfig(sc)
 			e.client = nil
 			return nil, err
 		}
@@ -455,7 +461,10 @@ func (m *ServerManager) RestartDaemon(ctx context.Context, client *LSPClient, ro
 //
 // A daemon that is already running keeps the settings it was started with;
 // stop it (agent-lsp daemon-stop) for changed settings to take effect.
-func (m *ServerManager) startOrConnectDaemon(ctx context.Context, rootDir, languageID string, command []string, settings map[string]any, initOptions any) (*LSPClient, error) {
+//
+// sc, if any, is recorded for the daemon, which keeps the scope after this
+// session and undoes it when it stops. On an error the caller undoes it.
+func (m *ServerManager) startOrConnectDaemon(ctx context.Context, rootDir, languageID string, command []string, settings map[string]any, initOptions any, sc *ScopeConfig) (*LSPClient, error) {
 	// Remove state for daemons whose processes died without cleanup.
 	CleanupStaleDaemons()
 
@@ -468,8 +477,12 @@ func (m *ServerManager) startOrConnectDaemon(ctx context.Context, rootDir, langu
 		if err := StopDaemon(rootDir, languageID); err != nil {
 			logging.Log(logging.LevelWarning, fmt.Sprintf("daemon: stopping outdated daemon: %v", err))
 		}
-		waitForDaemonGone(rootDir, languageID, 5*time.Second)
 		info, err = nil, nil
+	}
+	// Before the daemon starts: that can take a while, and nothing would undo
+	// the scope if this process were killed meanwhile.
+	if err := recordDaemonScope(rootDir, languageID, sc); err != nil {
+		return nil, err
 	}
 	if err == nil && info != nil {
 		logging.Log(logging.LevelDebug, fmt.Sprintf("daemon: connecting to existing %s daemon (PID %d, ready=%v)", languageID, info.PID, info.Ready))
@@ -532,17 +545,6 @@ func (m *ServerManager) startOrConnectDaemon(ctx context.Context, rootDir, langu
 	return client, nil
 }
 
-// spawnDaemonProcess launches the daemon-broker as a detached subprocess.
-// waitForDaemonGone waits until no daemon is registered for rootDir and
-// languageID, or timeout passes.
-func waitForDaemonGone(rootDir, languageID string, timeout time.Duration) {
-	for deadline := time.Now().Add(timeout); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
-		if info, _ := FindRunningDaemon(rootDir, languageID); info == nil {
-			return
-		}
-	}
-}
-
 // spawnedBroker is a broker process spawnDaemonProcess started.
 type spawnedBroker struct {
 	// exited is closed once the broker process has exited and been reaped.
@@ -581,6 +583,7 @@ func (b *spawnedBroker) logTail() string {
 	return strings.Join(lines, " | ")
 }
 
+// spawnDaemonProcess launches the daemon-broker as a detached subprocess.
 func spawnDaemonProcess(rootDir, languageID string, command []string, settings map[string]any, initOptions any) (*spawnedBroker, error) {
 	// Find our own binary path.
 	self, err := os.Executable()

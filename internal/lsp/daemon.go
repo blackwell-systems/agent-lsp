@@ -45,7 +45,8 @@ type DaemonInfo struct {
 // changes, so a client never connects to a running broker that lacks it.
 // 2: the broker relays the server's publishDiagnostics to its clients, and
 // answers agentLsp/serverCapabilities with the server's capabilities.
-const BrokerProtocol = 2
+// 3: the broker undoes the scope recorded for it when it stops.
+const BrokerProtocol = 3
 
 // daemonLanguages is the allowlist of languages that benefit from daemon mode.
 // These servers need sustained indexing time before references work.
@@ -68,8 +69,13 @@ func NeedsDaemon(languageID string) bool {
 func DaemonDir(rootDir, languageID string) string {
 	h := sha256.Sum256([]byte(rootDir + "\x00" + languageID))
 	hash := hex.EncodeToString(h[:])[:12]
+	return filepath.Join(daemonsRoot(), hash)
+}
+
+// daemonsRoot is the directory that holds every daemon's state directory.
+func daemonsRoot() string {
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".cache", "agent-lsp", "daemons", hash)
+	return filepath.Join(home, ".cache", "agent-lsp", "daemons")
 }
 
 // FindRunningDaemon checks if a daemon is already running for the given workspace.
@@ -144,19 +150,24 @@ func RefreshDaemonInfo(rootDir, languageID string) (*DaemonInfo, error) {
 	return &info, nil
 }
 
+// daemonDirs returns the state directory of every registered daemon.
+func daemonDirs() []string {
+	entries, err := os.ReadDir(daemonsRoot())
+	if err != nil {
+		return nil
+	}
+	var dirs []string
+	for _, entry := range entries {
+		if entry.IsDir() {
+			dirs = append(dirs, filepath.Join(daemonsRoot(), entry.Name()))
+		}
+	}
+	return dirs
+}
+
 // CleanupStaleDaemons removes daemon state for processes that are no longer running.
 func CleanupStaleDaemons() {
-	home, _ := os.UserHomeDir()
-	daemonsDir := filepath.Join(home, ".cache", "agent-lsp", "daemons")
-	entries, err := os.ReadDir(daemonsDir)
-	if err != nil {
-		return
-	}
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		dir := filepath.Join(daemonsDir, entry.Name())
+	for _, dir := range daemonDirs() {
 		pidData, err := os.ReadFile(filepath.Join(dir, "daemon.pid"))
 		if err != nil {
 			cleanupDaemonDir(dir)
@@ -169,11 +180,17 @@ func CleanupStaleDaemons() {
 	}
 }
 
+// daemonStopTimeout is how long StopDaemon waits for a daemon to exit.
+const daemonStopTimeout = 10 * time.Second
+
 // StopDaemon asks the platform's process-termination mechanism to stop
 // the daemon broker — SIGTERM on POSIX, TerminateProcess on Windows.
 // The previous implementation always sent syscall.SIGTERM which Go's
 // Windows runtime rejects ("not supported by windows"), making the
 // `agent-lsp daemon-stop` CLI a no-op on Windows.
+//
+// It returns once the daemon has exited and its state is cleaned up, so the
+// user's config is back in place by then.
 func StopDaemon(rootDir, languageID string) error {
 	info, err := FindRunningDaemon(rootDir, languageID)
 	if err != nil || info == nil {
@@ -182,23 +199,20 @@ func StopDaemon(rootDir, languageID string) error {
 	if err := terminateProcess(info.PID); err != nil {
 		return fmt.Errorf("terminating daemon PID %d: %w", info.PID, err)
 	}
+	for deadline := time.Now().Add(daemonStopTimeout); processAlive(info.PID); time.Sleep(100 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			return fmt.Errorf("daemon PID %d was told to stop but is still running after %s", info.PID, daemonStopTimeout)
+		}
+	}
+	// On Windows the broker is killed before it can clean up; this does it.
+	_, _ = FindRunningDaemon(rootDir, languageID)
 	return nil
 }
 
 // ListDaemons returns info about all currently running daemons.
 func ListDaemons() []*DaemonInfo {
-	home, _ := os.UserHomeDir()
-	daemonsDir := filepath.Join(home, ".cache", "agent-lsp", "daemons")
-	entries, err := os.ReadDir(daemonsDir)
-	if err != nil {
-		return nil
-	}
 	var result []*DaemonInfo
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		dir := filepath.Join(daemonsDir, entry.Name())
+	for _, dir := range daemonDirs() {
 		data, err := os.ReadFile(filepath.Join(dir, "daemon.json"))
 		if err != nil {
 			continue
@@ -220,6 +234,10 @@ func ListDaemons() []*DaemonInfo {
 // windows"), which made every poll falsely conclude the daemon was
 // dead and wipe its registry. See process_alive_*.go.
 
+// cleanupDaemonDir removes the state directory of a daemon that has stopped.
+// The scope is undone first: once the directory is gone, others take the daemon
+// for stopped and may start the next one.
 func cleanupDaemonDir(dir string) {
+	RemoveScopeConfig(readDaemonScope(dir))
 	os.RemoveAll(dir)
 }

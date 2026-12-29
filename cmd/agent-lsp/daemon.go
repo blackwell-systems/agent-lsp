@@ -94,6 +94,8 @@ func runDaemonStop(args []string) {
 	}
 
 	if stopAll {
+		// Also undo the scope of a daemon that crashed, which is not listed.
+		lsp.CleanupStaleDaemons()
 		daemons := lsp.ListDaemons()
 		for _, d := range daemons {
 			if err := lsp.StopDaemon(d.RootDir, d.LanguageID); err != nil {

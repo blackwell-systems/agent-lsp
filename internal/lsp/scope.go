@@ -3,6 +3,9 @@
 // on large monorepos without timeout failures from full-workspace reference queries.
 //
 // The generated config is placed in the workspace root and removed on server shutdown.
+// A daemon outlives the session that scoped it, so its scope is recorded in its state
+// directory (recordDaemonScope) and undone when the daemon stops.
+//
 // Each language server has its own config format:
 //
 //   - Python (pyright): pyrightconfig.json with "include" array
@@ -28,9 +31,9 @@ import (
 
 // ScopeConfig holds the state needed to clean up generated config files.
 type ScopeConfig struct {
-	GeneratedFiles []string          // absolute paths of files we created
-	BackedUpFiles  map[string]string // original path -> backup path (if we overwrote)
-	content        []byte            // what we wrote to GeneratedFiles
+	GeneratedFiles []string          `json:"generated_files"`           // absolute paths of files we created
+	BackedUpFiles  map[string]string `json:"backed_up_files,omitempty"` // original path -> backup path (if we overwrote)
+	Content        []byte            `json:"content"`                   // what we wrote to GeneratedFiles
 }
 
 // GenerateScopeConfig creates a language-server-specific configuration file
@@ -59,27 +62,104 @@ func GenerateScopeConfig(rootDir string, languageID string, scopePaths []string)
 
 // RemoveScopeConfig removes any generated config files and restores backups.
 // A file that is no longer the one sc wrote is left alone, with its backup: the
-// user, or another session's scope, has replaced it since.
-func RemoveScopeConfig(sc *ScopeConfig) {
+// user, or another session's scope, has replaced it since. It reports whether
+// everything was undone.
+func RemoveScopeConfig(sc *ScopeConfig) bool {
 	if sc == nil {
-		return
+		return true
 	}
+	done := true
 	for _, path := range sc.GeneratedFiles {
 		data, err := readRegularFile(path)
-		if !os.IsNotExist(err) && (err != nil || !bytes.Equal(data, sc.content)) {
+		if !os.IsNotExist(err) && (err != nil || !bytes.Equal(data, sc.Content)) {
 			logging.Log(logging.LevelWarning, fmt.Sprintf("scope: %s was changed since it was generated; leaving it in place", path))
+			done = false
 			continue
 		}
 		if backup, ok := sc.BackedUpFiles[path]; ok {
 			// Restore the original file.
 			if err := os.Rename(backup, path); err != nil {
 				logging.Log(logging.LevelDebug, fmt.Sprintf("scope: failed to restore backup %s: %v", backup, err))
+				done = false
 			}
 		} else {
 			// Remove our generated file.
 			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 				logging.Log(logging.LevelDebug, fmt.Sprintf("scope: failed to remove %s: %v", path, err))
+				done = false
 			}
+		}
+	}
+	return done
+}
+
+// daemonScopeFile holds a daemon's ScopeConfig in its state directory.
+const daemonScopeFile = "scope.json"
+
+// recordDaemonScope hands sc over to the daemon for rootDir and languageID,
+// whose cleanup undoes it (see cleanupDaemonDir).
+func recordDaemonScope(rootDir, languageID string, sc *ScopeConfig) error {
+	if sc == nil {
+		return nil
+	}
+	data, err := json.Marshal(sc)
+	if err != nil {
+		return fmt.Errorf("scope: failed to record the scope for the daemon: %w", err)
+	}
+	dir := DaemonDir(rootDir, languageID)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("scope: failed to record the scope for the daemon: %w", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, daemonScopeFile), data, 0o600); err != nil {
+		return fmt.Errorf("scope: failed to record the scope for the daemon: %w", err)
+	}
+	return nil
+}
+
+// readDaemonScope returns the scope recorded in a daemon's state directory, or
+// nil when there is none.
+func readDaemonScope(dir string) *ScopeConfig {
+	path := filepath.Join(dir, daemonScopeFile)
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	var sc ScopeConfig
+	if err == nil {
+		err = json.Unmarshal(data, &sc)
+	}
+	if err != nil {
+		logging.Log(logging.LevelWarning, fmt.Sprintf("scope: unreadable %s: %v", path, err))
+		return nil
+	}
+	return &sc
+}
+
+// takeDaemonScope is readDaemonScope for a caller that takes the scope over:
+// the daemon no longer undoes it.
+func takeDaemonScope(dir string) *ScopeConfig {
+	sc := readDaemonScope(dir)
+	if sc != nil {
+		_ = os.Remove(filepath.Join(dir, daemonScopeFile))
+	}
+	return sc
+}
+
+// undoDaemonScopes undoes the scopes daemons have recorded for configPath, also
+// those of another session or, for tsconfig.json, another language. A new scope
+// would otherwise take a generated config for the user's and back it up.
+func undoDaemonScopes(configPath string) {
+	for _, dir := range daemonDirs() {
+		sc := readDaemonScope(dir)
+		if sc == nil || len(sc.GeneratedFiles) != 1 {
+			continue
+		}
+		path := sc.GeneratedFiles[0]
+		if filepath.Base(path) != filepath.Base(configPath) || !sameRoot(filepath.Dir(path), filepath.Dir(configPath)) {
+			continue
+		}
+		if RemoveScopeConfig(sc) {
+			_ = os.Remove(filepath.Join(dir, daemonScopeFile))
 		}
 	}
 }
@@ -141,9 +221,10 @@ func generateTSScope(rootDir string, scopePaths []string) (*ScopeConfig, error) 
 // file, if there is one, to a backup that RemoveScopeConfig restores.
 //
 // A backup that already exists is never overwritten. An earlier scope that was
-// not cleaned up (its daemon is still running, or agent-lsp was killed) left
-// it, and it holds the only copy of the user's file.
+// not cleaned up (agent-lsp was killed, or the generated config was changed)
+// left it, and it holds the only copy of the user's file.
 func writeScopeConfig(configPath string, config map[string]any) (*ScopeConfig, error) {
+	undoDaemonScopes(configPath)
 	name := filepath.Base(configPath)
 	data, err := json.MarshalIndent(config, "", "  ")
 	if err != nil {
@@ -172,7 +253,7 @@ func writeScopeConfig(configPath string, config map[string]any) (*ScopeConfig, e
 	sc := &ScopeConfig{
 		GeneratedFiles: []string{configPath},
 		BackedUpFiles:  make(map[string]string),
-		content:        data,
+		Content:        data,
 	}
 	if hasBackup {
 		sc.BackedUpFiles[configPath] = backupPath
