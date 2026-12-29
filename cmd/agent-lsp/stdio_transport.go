@@ -12,7 +12,7 @@ import (
 )
 
 // newStdioTransport is mcp.StdioTransport, except that a message that cannot
-// be read is answered with an error instead of ending the session (issue #14).
+// be read is answered with an error instead of ending the session.
 //
 // The SDK decodes stdin as one JSON stream. After a syntax error it cannot find
 // the next message, and it gives up on JSON that is not a message as well, so

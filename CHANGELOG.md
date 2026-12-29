@@ -3,10 +3,10 @@
 All notable changes to this project will be documented in this file.
 The format is based on Keep a Changelog, Semantic Versioning.
 
-## [Unreleased]
+## [0.30.3] - 2026-12-29
 
 ### Fixed
-- **A malformed message no longer ends the session** ([#14](https://github.com/blackwell-systems/agent-lsp/issues/14)). Over stdio, a line that is not valid JSON is answered with a JSON-RPC parse error (`-32700`), and JSON that is not a valid message with an invalid request error (`-32600`); the server goes on to the next line. As the MCP specification requires, each message must be on one line. Reported by [@Ahmad-Faraj](https://github.com/Ahmad-Faraj).
+- **The session continues after a malformed message.** Over stdio, a line that is not valid JSON is answered with a JSON-RPC parse error (`-32700`), and JSON that is not a valid message with an invalid request error (`-32600`); the server goes on to the next line. As the MCP specification requires, each message must be on one line.
 - **A language server message with an unusable `Content-Length` is skipped.** Later messages from that server are still read, also after one larger than the 10 MB limit.
 
 ## [0.30.2] - 2026-12-28
