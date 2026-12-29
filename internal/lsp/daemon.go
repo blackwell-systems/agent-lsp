@@ -100,7 +100,7 @@ func FindRunningDaemon(rootDir, languageID string) (*DaemonInfo, error) {
 	// is safe. CleanupStaleDaemons performs the same check periodically.
 	if !processAlive(info.PID) {
 		logging.Log(logging.LevelDebug, fmt.Sprintf("daemon: stale PID %d for %s, cleaning up", info.PID, languageID))
-		cleanupDaemonDir(dir)
+		_ = cleanupDaemonDir(dir)
 		return nil, nil
 	}
 
@@ -167,12 +167,15 @@ func daemonDirs() []string {
 }
 
 // CleanupStaleDaemons removes daemon state for processes that are no longer running.
-func CleanupStaleDaemons() {
+// It returns an error for the scopes that could not be undone.
+func CleanupStaleDaemons() error {
+	var errs []error
 	for _, dir := range daemonDirs() {
 		if !daemonDirInUse(dir) {
-			cleanupDaemonDir(dir)
+			errs = append(errs, cleanupDaemonDir(dir))
 		}
 	}
+	return errors.Join(errs...)
 }
 
 // daemonDirOwner returns the PID in a state directory: the broker's or, until
@@ -216,7 +219,7 @@ func StopDaemon(rootDir, languageID string) error {
 		return fmt.Errorf("no running daemon found for %s at %s", languageID, rootDir)
 	}
 	if err := terminateProcess(info.PID); err != nil && processAlive(info.PID) {
-		return fmt.Errorf("terminating daemon PID %d, which is %w: %v", info.PID, errDaemonStillRunning, err)
+		return fmt.Errorf("terminating daemon PID %d, which is %w: %w", info.PID, errDaemonStillRunning, err)
 	}
 	for deadline := time.Now().Add(daemonStopTimeout); processAlive(info.PID); time.Sleep(100 * time.Millisecond) {
 		if time.Now().After(deadline) {
@@ -227,10 +230,10 @@ func StopDaemon(rootDir, languageID string) error {
 	// through daemon.json, which the broker may have been writing just then.
 	dir := DaemonDir(rootDir, languageID)
 	if pid, err := daemonDirOwner(dir); err == nil && pid == info.PID {
-		cleanupDaemonDir(dir)
+		_ = cleanupDaemonDir(dir)
 	}
 	if sc := readDaemonScope(dir); sc != nil && !daemonDirInUse(dir) {
-		return fmt.Errorf("daemon PID %d has stopped, but its scope could not be undone: %s is still the generated one; agent-lsp daemon-stop --all tries again", info.PID, strings.Join(sc.GeneratedFiles, ", "))
+		return fmt.Errorf("daemon PID %d has stopped, but %w", info.PID, scopeNotUndone(sc))
 	}
 	return nil
 }
@@ -264,10 +267,11 @@ func ListDaemons() []*DaemonInfo {
 // The scope is undone first: once the directory is gone, others take the daemon
 // for stopped and may start the next one. When that fails, the record stays for
 // the next CleanupStaleDaemons to try again.
-func cleanupDaemonDir(dir string) {
-	if RemoveScopeConfig(readDaemonScope(dir)) {
+func cleanupDaemonDir(dir string) error {
+	sc := readDaemonScope(dir)
+	if RemoveScopeConfig(sc) {
 		os.RemoveAll(dir)
-		return
+		return nil
 	}
 	entries, _ := os.ReadDir(dir)
 	for _, entry := range entries {
@@ -275,4 +279,9 @@ func cleanupDaemonDir(dir string) {
 			os.RemoveAll(filepath.Join(dir, entry.Name()))
 		}
 	}
+	return scopeNotUndone(sc)
+}
+
+func scopeNotUndone(sc *ScopeConfig) error {
+	return fmt.Errorf("the scope could not be undone: %s is still the generated config; agent-lsp daemon-stop --all tries again", strings.Join(sc.GeneratedFiles, ", "))
 }

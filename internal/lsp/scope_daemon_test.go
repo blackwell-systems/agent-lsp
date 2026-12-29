@@ -178,31 +178,96 @@ func TestDaemonScope_HeldDuringRestart(t *testing.T) {
 }
 
 // TestDaemonScope_FailedRestoreIsRetried makes the first restore fail: no
-// platform renames a file whose name contains a NUL.
+// platform reads or renames a file whose name contains a NUL.
 func TestDaemonScope_FailedRestoreIsRetried(t *testing.T) {
-	setHome(t)
-	root, configPath, userConfig := scopeFixture(t, "python")
-	dir := scopedDaemon(t, root, "python", "a")
-	sc := readDaemonScope(dir)
-	backup := sc.BackedUpFiles[configPath]
-	for _, tt := range []struct{ backup, want string }{
-		{"\x00", string(sc.Content)},
-		{backup, userConfig},
+	for _, tt := range []struct {
+		name   string
+		damage func(sc *ScopeConfig, configPath string)
+	}{
+		{"rename", func(sc *ScopeConfig, configPath string) { sc.BackedUpFiles[configPath] = "\x00" }},
+		{"read", func(sc *ScopeConfig, _ string) { sc.GeneratedFiles[0] = "\x00" }},
 	} {
-		sc.BackedUpFiles[configPath] = tt.backup
+		t.Run(tt.name, func(t *testing.T) {
+			setHome(t)
+			root, configPath, userConfig := scopeFixture(t, "python")
+			dir := scopedDaemon(t, root, "python", "a")
+			good, damaged := readDaemonScope(dir), readDaemonScope(dir)
+			tt.damage(damaged, configPath)
+			record := func(sc *ScopeConfig) {
+				t.Helper()
+				if err := recordDaemonScope(root, "python", sc); err != nil {
+					t.Fatal(err)
+				}
+				writeFile(t, filepath.Join(dir, "daemon.pid"), "999999999")
+			}
+
+			record(damaged)
+			if err := CleanupStaleDaemons(); err == nil {
+				t.Error("CleanupStaleDaemons reported no error although the config was not put back")
+			}
+			if got := readFile(t, configPath); got != string(good.Content) {
+				t.Errorf("config = %s, want it still scoped", got)
+			}
+			if readDaemonScope(dir) == nil {
+				t.Error("the scope's record is gone although the config was not put back")
+			}
+
+			record(good)
+			if err := CleanupStaleDaemons(); err != nil {
+				t.Error(err)
+			}
+			if got := readFile(t, configPath); got != userConfig {
+				t.Errorf("config = %s, want the user's %s", got, userConfig)
+			}
+			wantGone(t, dir)
+		})
+	}
+}
+
+// TestDaemonScope_FailedStartKeepsOthersScope fails a start whose scope is no
+// longer this session's to undo.
+func TestDaemonScope_FailedStartKeepsOthersScope(t *testing.T) {
+	setup := func(t *testing.T) (root, configPath string, sc *ScopeConfig) {
+		t.Helper()
+		setHome(t)
+		root, configPath, _ = scopeFixture(t, "python")
+		sc, err := GenerateScopeConfig(root, "python", []string{"a"})
+		if err != nil {
+			t.Fatal(err)
+		}
 		if err := recordDaemonScope(root, "python", sc); err != nil {
 			t.Fatal(err)
 		}
-		writeFile(t, filepath.Join(dir, "daemon.pid"), "999999999")
-		CleanupStaleDaemons()
-		if got := readFile(t, configPath); got != tt.want {
-			t.Errorf("config = %s, want %s", got, tt.want)
+		return root, configPath, sc
+	}
+	check := func(t *testing.T, root, configPath string, want *ScopeConfig) {
+		t.Helper()
+		if got := readFile(t, configPath); got != string(want.Content) {
+			t.Errorf("config = %s, want %s", got, want.Content)
 		}
-		if kept := readDaemonScope(dir) != nil; kept != (tt.backup != backup) {
-			t.Errorf("backup %q: record kept = %v", tt.backup, kept)
+		if rec := readDaemonScope(DaemonDir(root, "python")); rec == nil || string(rec.Content) != string(want.Content) {
+			t.Errorf("record = %v, want the scope's", rec)
 		}
 	}
-	wantGone(t, dir)
+	t.Run("broker still running", func(t *testing.T) {
+		root, configPath, sc := setup(t)
+		// Any other live process will do.
+		writeFile(t, filepath.Join(DaemonDir(root, "python"), "daemon.pid"), strconv.Itoa(os.Getppid()))
+		undoFailedStart(root, "python", sc)
+		check(t, root, configPath, sc)
+	})
+	t.Run("scoped again by another session", func(t *testing.T) {
+		root, configPath, sc := setup(t)
+		newer, err := GenerateScopeConfig(root, "python", []string{"b"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := recordDaemonScope(root, "python", newer); err != nil {
+			t.Fatal(err)
+		}
+		undoFailedStart(root, "python", sc)
+		check(t, root, configPath, newer)
+	})
 }
 
 // TestStopDaemon_KilledWhileWritingInfo stops a broker that does not clean up

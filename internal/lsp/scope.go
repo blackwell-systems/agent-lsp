@@ -20,6 +20,7 @@ package lsp
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -63,7 +64,7 @@ func GenerateScopeConfig(rootDir string, languageID string, scopePaths []string)
 // RemoveScopeConfig removes any generated config files and restores backups.
 // A file that is no longer the one sc wrote is left alone, with its backup: the
 // user, or another session's scope, has replaced it since. It returns false when
-// a file could not be put back or removed, which is worth another try later.
+// a file could not be read, put back or removed, which is worth another try later.
 func RemoveScopeConfig(sc *ScopeConfig) bool {
 	if sc == nil {
 		return true
@@ -71,6 +72,11 @@ func RemoveScopeConfig(sc *ScopeConfig) bool {
 	done := true
 	for _, path := range sc.GeneratedFiles {
 		data, err := readRegularFile(path)
+		if err != nil && !os.IsNotExist(err) && !errors.Is(err, errNotRegular) {
+			logging.Log(logging.LevelWarning, fmt.Sprintf("scope: failed to read %s: %v", path, err))
+			done = false
+			continue
+		}
 		if !os.IsNotExist(err) && (err != nil || !bytes.Equal(data, sc.Content)) {
 			logging.Log(logging.LevelWarning, fmt.Sprintf("scope: %s was changed since it was generated; leaving it in place", path))
 			continue
@@ -170,20 +176,51 @@ func holdDaemonScope(rootDir, languageID string) (*ScopeConfig, error) {
 	return sc, nil
 }
 
+// returnDaemonScope gives sc, taken with holdDaemonScope, back to the daemon,
+// which did not stop. It is undone here if the daemon has stopped after all.
+func returnDaemonScope(rootDir, languageID string, sc *ScopeConfig) {
+	if sc == nil {
+		return
+	}
+	dir, held := DaemonDir(rootDir, languageID), heldScopeDir(rootDir, languageID)
+	if err := os.Rename(filepath.Join(held, daemonScopeFile), filepath.Join(dir, daemonScopeFile)); err != nil {
+		undoFailedStart(rootDir, languageID, sc)
+		return
+	}
+	_ = os.RemoveAll(held)
+}
+
 // undoFailedStart undoes sc, the scope of a server that did not start, and
 // removes what recordDaemonScope and holdDaemonScope left for it. A record that
 // stayed behind would undo the next scope with the same paths.
+//
+// A broker that is still running, because the start was cancelled or took too
+// long, keeps the scope: the next start may connect to it.
 func undoFailedStart(rootDir, languageID string, sc *ScopeConfig) {
 	if sc == nil {
 		return
 	}
-	undone := RemoveScopeConfig(sc)
-	for _, dir := range []string{DaemonDir(rootDir, languageID), heldScopeDir(rootDir, languageID)} {
-		if undone {
-			_ = os.Remove(filepath.Join(dir, daemonScopeFile))
-		}
-		cleanup(dir)
+	dir, held := DaemonDir(rootDir, languageID), heldScopeDir(rootDir, languageID)
+	recorded := readDaemonScope(dir)
+	ours := recorded != nil && bytes.Equal(recorded.Content, sc.Content)
+	pid, err := daemonDirOwner(dir)
+	othersDir := err == nil && pid != os.Getpid() && processAlive(pid)
+	if ours && othersDir {
+		return
 	}
+	undone := RemoveScopeConfig(sc)
+	if undone {
+		_ = os.Remove(filepath.Join(held, daemonScopeFile))
+	}
+	cleanup(held)
+	// Another session may have recorded its own scope there since.
+	if othersDir || (recorded != nil && !ours) {
+		return
+	}
+	if undone {
+		_ = os.Remove(filepath.Join(dir, daemonScopeFile))
+	}
+	_ = cleanupDaemonDir(dir)
 }
 
 // undoDaemonScopes undoes the scopes daemons have recorded for configPath, also
@@ -330,6 +367,8 @@ func isGeneratedConfig(path string, generated []byte) bool {
 	return reflect.DeepEqual(got, want)
 }
 
+var errNotRegular = errors.New("not a regular file")
+
 // readRegularFile is os.ReadFile for a regular file only. agent-lsp writes
 // nothing else, reading a pipe or device could block, and following a symlink
 // could lead to overwriting a file outside the workspace.
@@ -339,7 +378,7 @@ func readRegularFile(path string) ([]byte, error) {
 		return nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s is not a regular file", path)
+		return nil, fmt.Errorf("%s is %w", path, errNotRegular)
 	}
 	return os.ReadFile(path)
 }

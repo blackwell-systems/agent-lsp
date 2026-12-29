@@ -447,7 +447,7 @@ func (m *ServerManager) RestartDaemon(ctx context.Context, client *LSPClient, ro
 		}
 		_ = client.Shutdown(ctx)
 		if err := StopDaemon(oldRoot, e.daemonLang); errors.Is(err, errDaemonStillRunning) {
-			undoFailedStart(rootDir, e.daemonLang, sc)
+			returnDaemonScope(rootDir, e.daemonLang, sc)
 			e.client = nil
 			return nil, err
 		} else if err != nil {
@@ -475,7 +475,7 @@ func (m *ServerManager) RestartDaemon(ctx context.Context, client *LSPClient, ro
 // (undoFailedStart).
 func (m *ServerManager) startOrConnectDaemon(ctx context.Context, rootDir, languageID string, command []string, settings map[string]any, initOptions any, sc *ScopeConfig) (*LSPClient, error) {
 	// Remove state for daemons whose processes died without cleanup.
-	CleanupStaleDaemons()
+	_ = CleanupStaleDaemons()
 
 	// Check for existing running daemon.
 	info, err := FindRunningDaemon(rootDir, languageID)
@@ -510,6 +510,10 @@ func (m *ServerManager) startOrConnectDaemon(ctx context.Context, rootDir, langu
 	spawned, err := spawnDaemonProcess(rootDir, languageID, command, settings, initOptions)
 	if err != nil {
 		return nil, fmt.Errorf("daemon: failed to spawn broker: %w", err)
+	}
+	if sc != nil {
+		// The broker writes this too, but only once it is up.
+		_ = os.WriteFile(filepath.Join(DaemonDir(rootDir, languageID), "daemon.pid"), []byte(strconv.Itoa(spawned.pid)), 0o644)
 	}
 
 	// Wait for the daemon to start and create its socket. The timeout
@@ -558,6 +562,7 @@ func (m *ServerManager) startOrConnectDaemon(ctx context.Context, rootDir, langu
 
 // spawnedBroker is a broker process spawnDaemonProcess started.
 type spawnedBroker struct {
+	pid int
 	// exited is closed once the broker process has exited and been reaped.
 	exited <-chan struct{}
 	// logPath is the spawn log its output goes to, and logStart the size
@@ -661,6 +666,7 @@ func spawnDaemonProcess(rootDir, languageID string, command []string, settings m
 		close(exited)
 	}()
 	spawned.exited = exited
+	spawned.pid = cmd.Process.Pid
 	return spawned, nil
 }
 

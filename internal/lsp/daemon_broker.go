@@ -536,13 +536,13 @@ func cleanup(dir string) {
 	pidData, err := os.ReadFile(pidPath)
 	if err != nil {
 		// No PID file at all — safe to wipe.
-		cleanupDaemonDir(dir)
+		_ = cleanupDaemonDir(dir)
 		return
 	}
 	pid, err := strconv.Atoi(strings.TrimSpace(string(pidData)))
 	if err != nil {
 		// PID file unreadable — safe to wipe.
-		cleanupDaemonDir(dir)
+		_ = cleanupDaemonDir(dir)
 		return
 	}
 	if pid != os.Getpid() {
@@ -550,7 +550,7 @@ func cleanup(dir string) {
 		logging.Log(logging.LevelDebug, fmt.Sprintf("daemon: cleanup skipped — dir %s belongs to PID %d, not us (%d)", dir, pid, os.Getpid()))
 		return
 	}
-	cleanupDaemonDir(dir)
+	_ = cleanupDaemonDir(dir)
 }
 
 // brokerDocs counts, per document, how many open calls the broker's
