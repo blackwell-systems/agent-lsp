@@ -581,7 +581,7 @@ func Run(ctx context.Context, resolver lsp.ClientResolver, registry *extensions.
 		addr := fmt.Sprintf("%s:%d", httpListenAddr, httpPort)
 		return RunHTTP(ctx, server, addr, httpToken)
 	}
-	transport := &mcp.StdioTransport{}
+	transport := newStdioTransport(os.Stdin, os.Stdout)
 	return server.Run(ctx, transport)
 }
 
